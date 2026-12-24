@@ -16,6 +16,12 @@ class IntrinsicRefinement:
     ----------
     is_focal_length_refined : bool, default True
         Whether ``fx`` and ``fy`` are refined, as in COLMAP.
+    is_equal_focal_length_shared : bool, default True
+        Whether ``fx`` and ``fy`` are refined as one focal length when they are
+        equal, as for COLMAP's ``SIMPLE_*`` models: square pixels, the common case,
+        and the one that keeps a scene seen at shallow angles, such as a plane,
+        from trading one focal length for the depths. Unequal focal lengths are
+        always refined separately.
     is_principal_point_refined : bool, default False
         Whether ``cx`` and ``cy`` are refined; poorly determined without a wide
         field of view, so fixed by default as in COLMAP.
@@ -36,6 +42,7 @@ class IntrinsicRefinement:
     """
 
     is_focal_length_refined: bool = True
+    is_equal_focal_length_shared: bool = True
     is_principal_point_refined: bool = False
     refined_extra_parameters: tuple[str, ...] = ()
     minimum_image_count: int = 5
@@ -78,3 +85,20 @@ class IntrinsicRefinement:
         if self.is_principal_point_refined:
             refined |= {"cx", "cy"}
         return np.array([name in refined for name in names], dtype=np.bool_)
+
+    def tied_parameters(self, camera_model: CameraModel) -> tuple[tuple[int, ...], ...]:
+        """
+        Return the groups of parameters of ``camera_model`` refined as one unknown.
+
+        Returns
+        -------
+        tuple[tuple[int, ...], ...]
+            Indices in the order of ``parameter_names()``: ``fx`` with ``fy`` when the
+            focal length is refined and shared and the two are equal, else none.
+        """
+        if not (self.is_focal_length_refined and self.is_equal_focal_length_shared):
+            return ()
+        if camera_model.fx != camera_model.fy:
+            return ()
+        names = camera_model.parameter_names()
+        return ((names.index("fx"), names.index("fy")),)

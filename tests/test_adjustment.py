@@ -5,7 +5,7 @@ from typing import cast
 import numpy as np
 import pytest
 from array_type import BoolArray, Float64Array
-from camera_parameter import CameraModel
+from camera_parameter import CameraModel, PinholeCameraModel
 
 from structure_from_motion import (
     AdjustmentParameters,
@@ -50,6 +50,22 @@ def test_intrinsic_refinement_mask() -> None:
     ).mask(model)
     assert _refined(model, mask) == {"cx", "cy"}
     assert not IntrinsicRefinement(is_focal_length_refined=False).is_any_refined
+
+
+def test_equal_focal_lengths_are_tied() -> None:
+    model = _model(Lens.RADIAL_TANGENTIAL)
+    names = model.parameter_names()
+    tie = (names.index("fx"), names.index("fy"))
+    assert IntrinsicRefinement().tied_parameters(model) == (tie,)
+    assert (
+        IntrinsicRefinement(is_equal_focal_length_shared=False).tied_parameters(model)
+        == ()
+    )
+    assert (
+        IntrinsicRefinement(is_focal_length_refined=False).tied_parameters(model) == ()
+    )
+    unequal = PinholeCameraModel.create(fx=700.0, fy=705.0, cx=512.0, cy=384.0)
+    assert IntrinsicRefinement().tied_parameters(unequal) == ()
 
 
 def test_intrinsic_refinement_rejects_unknown_parameter() -> None:

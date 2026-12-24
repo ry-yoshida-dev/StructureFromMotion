@@ -7,6 +7,7 @@ import numpy as np
 from array_type import BoolArray, Float64Array, IndexArray, IntegerArray
 from bundle_adjustment import (
     BundleAdjuster,
+    IntrinsicTie,
     Observations,
     ParameterMask,
     Reconstruction,
@@ -141,12 +142,20 @@ class ModelAdjuster:
             covariances=keypoints.covariances[rows],
         )
         refined = self._refined_intrinsics(state, is_intrinsic_refinable)
+        refinement = self.parameters.intrinsic_refinement
+        ties = [
+            IntrinsicTie(intrinsic=index, parameters=parameters)
+            for index in np.flatnonzero(refined).tolist()
+            for parameters in refinement.tied_parameters(
+                state.intrinsics[index].camera_model
+            )
+        ]
         free_rotations, free_centers = self._free_poses(state, images, is_free[images])
         mask = ParameterMask(
             rotations=free_rotations,
             centers=free_centers,
             intrinsics=[
-                self.parameters.intrinsic_refinement.mask(intrinsic.camera_model)
+                refinement.mask(intrinsic.camera_model)
                 if is_refined
                 else np.zeros(
                     len(intrinsic.camera_model.parameter_names()), dtype=np.bool_
@@ -156,6 +165,7 @@ class ModelAdjuster:
                 )
             ],
             points=np.ones(len(tracks), dtype=np.bool_),
+            intrinsic_ties=ties,
         )
         result = adjuster.adjust(reconstruction, problem, mask)
         adjusted = result.reconstruction
