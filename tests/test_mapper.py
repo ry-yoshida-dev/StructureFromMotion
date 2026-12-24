@@ -407,25 +407,7 @@ def _degenerate_inputs() -> dict[str, MatchedImages]:
     }
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(
-            name,
-            marks=pytest.mark.xfail(
-                raises=np.linalg.LinAlgError,
-                strict=True,
-                reason=(
-                    "MultiViewGeometry's LinearAlgebra.regular_solve raises on the "
-                    + "five-point systems of identical keypoints"
-                ),
-            ),
-        )
-        if name == "zero_baseline"
-        else name
-        for name in _degenerate_inputs()
-    ],
-)
+@pytest.mark.parametrize("name", list(_degenerate_inputs()))
 def test_degenerate_inputs_give_no_model(name: str) -> None:
     images = _degenerate_inputs()[name]
     result = StructureFromMotionPipeline().reconstruct(images)

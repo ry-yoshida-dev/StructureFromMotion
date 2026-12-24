@@ -7,7 +7,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-17T13:14:26.575118Z"
+exclude-newer = "2026-12-17T16:55:13.706258Z"
 exclude-newer-span = "P7D"
 
 [[package]]
@@ -275,7 +275,7 @@ wheels = [
 [[package]]
 name = "multi-view-geometry"
 version = "0.1.0"
-source = { git = "https://github.com/ry-yoshida-dev/MultiViewGeometry.git#e6556bf57567b47adb636f2001b17a82aa3d9d92" }
+source = { git = "https://github.com/ry-yoshida-dev/MultiViewGeometry.git#485f705c9df5220e0a11bf6413bf84e1e7f5ac30" }
 dependencies = [
     { name = "array-type" },
     { name = "numpy" },
@@ -489,12 +489,11 @@ wheels = [
 
 [[package]]
 name = "rotation"
-version = "0.0.1"
-source = { git = "https://github.com/ry-yoshida-dev/Rotation.git#5d7ee21e32a13d97cd82dfb0defbbc53ea168e0c" }
+version = "0.1.0"
+source = { git = "https://github.com/ry-yoshida-dev/Rotation.git#00c6116474ad082fcd1e0b69073afcbc045cbb9d" }
 dependencies = [
     { name = "array-type" },
     { name = "numpy" },
-    { name = "scipy" },
 ]
 
 [[package]]
