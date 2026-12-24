@@ -19,10 +19,14 @@ class RelativePoseMethod(Enum):
     FIVE_POINT : RelativePoseMethod
         Nistér's five-point method: up to ten essential matrices from five
         correspondences. The default: the smallest samples, so the fewest
-        iterations under outliers, and exact for planar scenes.
+        iterations under outliers, and its samples stay solvable when the points
+        lie on a plane. Even so, a plane leaves the essential matrix ambiguous,
+        so planar pairs take their pose from the homography instead (see
+        ``TwoViewConfiguration.PLANAR``).
     EIGHT_POINT : RelativePoseMethod
         The linear eight-point method projected onto the essential matrices. One
-        model per sample but larger samples, and degenerate for planar scenes.
+        model per sample but larger samples, whose linear system is degenerate
+        when the points lie on a plane.
     """
 
     FIVE_POINT = "five_point"

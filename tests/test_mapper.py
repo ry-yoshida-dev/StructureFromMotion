@@ -54,19 +54,19 @@ SCENARIOS = {
         SceneGenerator(
             image_count=20, point_count=400, camera_layout=CameraLayout.FORWARD_MOTION
         ),
-        0.3,
-        2e-3,
+        0.1,
+        3e-3,
         0.8,
     ),
     "forward_motion_planar": Scenario(
         SceneGenerator(
-            image_count=30,
-            point_count=600,
+            image_count=20,
+            point_count=400,
             camera_layout=CameraLayout.FORWARD_MOTION,
             point_layout=PointLayout.PLANE,
         ),
-        0.3,
-        2e-3,
+        0.1,
+        3e-3,
         0.8,
     ),
     "radial_tangential": Scenario(

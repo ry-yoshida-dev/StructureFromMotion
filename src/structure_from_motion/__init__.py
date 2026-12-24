@@ -43,7 +43,9 @@ from .pipeline_parameters import StructureFromMotionParameters
 from .result import MappingResult, ReconstructedModel
 from .timing import MappingStage, StageTimer, StageTimings
 from .two_view import (
+    PlanarAmbiguityResolver,
     RelativePoseMethod,
+    RotationLoops,
     TwoViewConfiguration,
     TwoViewEstimator,
     TwoViewGeometry,
@@ -87,7 +89,9 @@ __all__ = [
     "ObservationTable",
     "ReconstructedModel",
     "RegistrationParameters",
+    "PlanarAmbiguityResolver",
     "RelativePoseMethod",
+    "RotationLoops",
     "ReprojectionErrors",
     "RotationLoopCheck",
     "StageTimer",

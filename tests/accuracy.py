@@ -17,6 +17,8 @@ class Accuracy:
     """
     Errors of a model against the ground truth after similarity alignment.
 
+    The alignment is fitted to the camera centers and the points together.
+
     Attributes
     ----------
     max_rotation_error_degrees : float
@@ -42,7 +44,14 @@ class Accuracy:
         """Align ``model`` to the truth of its images and measure its errors."""
         images = model.image_indices
         true_centers = scene.camera_centers[images]
-        alignment = SimilarityAlignment.fit(model.camera_centers, true_centers)
+        # Align by the centers and the points together: centers alone leave the roll
+        # about a straight camera path, such as forward motion, poorly determined.
+        true_points = cls._true_points(model, scene)
+        is_known = np.all(np.isfinite(true_points), axis=1)
+        alignment = SimilarityAlignment.fit(
+            np.concatenate([model.camera_centers, model.points[is_known]]),
+            np.concatenate([true_centers, true_points[is_known]]),
+        )
         spread = np.linalg.norm(true_centers - np.mean(true_centers, axis=0), axis=1)
         extent = float(np.max(spread))
         center_errors = (
@@ -60,10 +69,7 @@ class Accuracy:
             np.degrees(np.arccos(np.clip(0.5 * (traces - 1.0), -1.0, 1.0))),
         )
         point_errors = (
-            np.linalg.norm(
-                alignment.apply(model.points) - cls._true_points(model, scene), axis=1
-            )
-            / extent
+            np.linalg.norm(alignment.apply(model.points) - true_points, axis=1) / extent
         )
         return cls(
             max_rotation_error_degrees=float(np.max(rotation_errors)),

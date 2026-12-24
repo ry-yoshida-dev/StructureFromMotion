@@ -5,22 +5,36 @@ from enum import Enum
 
 class TwoViewConfiguration(Enum):
     """
-    What the verified matches of an image pair determine.
+    What the verified matches of an image pair determine, as COLMAP classifies them.
+
+    Both an essential matrix and a homography are fitted to the matches; the
+    configuration follows from their inlier counts and from the baseline of the
+    homography.
 
     Attributes
     ----------
     CALIBRATED : TwoViewConfiguration
-        A relative pose with a baseline: the matches fit an essential matrix and
-        triangulate. The pair can initialize a reconstruction.
+        The essential matrix explains clearly more matches than the homography: a
+        relative pose with a baseline, from the essential matrix. The pair can
+        initialize a reconstruction.
+    PLANAR : TwoViewConfiguration
+        The homography explains nearly all the inliers of the essential matrix
+        and has a baseline: the matched points lie on a plane, where the
+        essential matrix is ambiguous. The relative pose comes from the
+        decomposition of the homography, up to the two-fold ambiguity of a plane
+        seen in two views, which the other pairs resolve. The pair can initialize
+        a reconstruction.
     PANORAMIC : TwoViewConfiguration
-        The matches fit an essential matrix, but a rotation alone explains nearly
-        all of them: the baseline is too small for the translation and the
-        depths. The matches are still verified and join tracks.
+        The homography explains nearly all the inliers and its baseline is within
+        the noise: a pure rotation, which determines neither the translation nor
+        the depths. The matches are verified and join tracks, but the pair does
+        not initialize a reconstruction.
     DEGENERATE : TwoViewConfiguration
-        Too few matches fit any model. The pair is dropped.
+        Too few matches fit either model. The pair is dropped.
     """
 
     CALIBRATED = "calibrated"
+    PLANAR = "planar"
     PANORAMIC = "panoramic"
     DEGENERATE = "degenerate"
 
@@ -44,6 +58,6 @@ class TwoViewConfiguration(Enum):
         Returns
         -------
         bool
-            ``True`` only for ``CALIBRATED``.
+            ``True`` for ``CALIBRATED`` and ``PLANAR``.
         """
-        return self is TwoViewConfiguration.CALIBRATED
+        return self in (TwoViewConfiguration.CALIBRATED, TwoViewConfiguration.PLANAR)

@@ -6,7 +6,7 @@ import numpy as np
 from view_graph import ViewGraph
 
 from ..features import KeypointTable, MatchedImages
-from ..two_view import TwoViewConfiguration, TwoViewGeometry
+from ..two_view import TwoViewGeometry
 from .graph import CorrespondenceGraph
 from .observation_table import ObservationTable
 from .parameters import CorrespondenceParameters
@@ -52,7 +52,7 @@ class CorrespondenceGraphBuilder:
                 and pair.match_count >= parameters.minimum_inlier_count
                 and (
                     parameters.is_panoramic_pair_used
-                    or pair.geometry.configuration is TwoViewConfiguration.CALIBRATED
+                    or pair.geometry.configuration.is_translation_determined
                 )
                 for pair in verified.pairs
             ],

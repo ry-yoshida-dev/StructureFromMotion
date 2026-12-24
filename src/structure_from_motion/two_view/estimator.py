@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -7,13 +8,17 @@ import numpy as np
 from array_type import BoolArray, Float64Array, IndexArray
 from multi_view_geometry import (
     EpipolarResidualCalculator,
+    HomographyDecomposition,
+    HomographyMatrix,
+    HomographyResidualCalculator,
+    HomographySolver,
     Pose,
     RayPairs,
     RayTriangulator,
     ViewRays,
 )
 from rotation import RotationMatrix
-from sample_consensus import SACRunner
+from sample_consensus import ConsensusResult
 from view_graph import ImagePair, ViewGraph
 
 from ..features import AngularResolution, KeypointTable, MatchedImages
@@ -21,16 +26,22 @@ from .configuration import TwoViewConfiguration
 from .geometry import TwoViewGeometry
 from .parameters import TwoViewParameters
 
+_HOMOGRAPHY_SAMPLE_SIZE = 4
+
 
 @dataclass(frozen=True)
 class TwoViewEstimator:
     """
-    Verify the matches of image pairs by their relative pose.
+    Verify the matches of image pairs by their relative pose, as COLMAP does.
 
-    The matched keypoints are unprojected to rays, so any camera model works. A
-    relative pose is fitted by sample consensus; the inliers are triangulated to
-    measure their angles, and a rotation fitted to them by the Kabsch algorithm
-    tells a pure rotation from a pose with a baseline.
+    The matched keypoints are unprojected to rays, so any camera model works. An
+    essential matrix and a homography are fitted to the same matches by sample
+    consensus. When the homography explains nearly all the inliers of the
+    essential matrix, the pair is panoramic if the baseline of the homography is
+    within the noise, and planar otherwise, with its poses from the decomposition
+    of the homography; else the pair is calibrated, with the pose of the essential
+    matrix. The inliers are triangulated to measure their angles. Finally, the
+    two-fold ambiguity of planar pairs is resolved by the loops of the view graph.
 
     Parameters
     ----------
@@ -69,7 +80,6 @@ class TwoViewEstimator:
         resolutions = AngularResolution.of(images.intrinsics)[
             keypoints.image_intrinsics
         ]
-        runners: dict[float, SACRunner[RayPairs, Pose]] = {}
         pairs: list[ImagePair[TwoViewGeometry]] = []
         offsets = cast(list[int], keypoints.offsets.tolist())
         image_resolutions = cast(list[float], resolutions.tolist())
@@ -92,14 +102,8 @@ class TwoViewEstimator:
                 if pair.match_scores is not None
                 else None
             )
-            if threshold not in runners:
-                runners[threshold] = self.runner(threshold)
             geometry, inliers = self.verify(
-                rays[first_rows[usable]],
-                rays[second_rows[usable]],
-                runners[threshold],
-                threshold,
-                scores,
+                rays[first_rows[usable]], rays[second_rows[usable]], threshold, scores
             )
             kept = usable[inliers]
             pairs.append(
@@ -111,29 +115,14 @@ class TwoViewEstimator:
                     pair.match_scores[kept] if pair.match_scores is not None else None,
                 )
             )
-        return ViewGraph(images.image_count, pairs)
-
-    def runner(self, threshold: float) -> SACRunner[RayPairs, Pose]:
-        """
-        Return the sample consensus runner of the relative pose for a threshold.
-
-        Parameters
-        ----------
-        threshold : float
-            Largest angular epipolar error of an inlier, in radians.
-        """
-        parameters = self.parameters
-        return parameters.consensus.runner(
-            parameters.method.solver(parameters.distance),
-            EpipolarResidualCalculator(distance=parameters.distance),
-            threshold,
+        return self.parameters.ambiguity_resolver.resolve(
+            ViewGraph(images.image_count, pairs)
         )
 
     def verify(
         self,
         first_rays: Float64Array,
         second_rays: Float64Array,
-        runner: SACRunner[RayPairs, Pose],
         threshold: float,
         scores: Float64Array | None,
     ) -> tuple[TwoViewGeometry, IndexArray]:
@@ -144,10 +133,8 @@ class TwoViewEstimator:
         ----------
         first_rays, second_rays : Float64Array
             Unit rays of the matches in each camera frame, with shape (M, 3).
-        runner : SACRunner[RayPairs, Pose]
-            Runner of :meth:`runner` for ``threshold``.
         threshold : float
-            Largest angular epipolar error of an inlier, in radians.
+            Largest angular error of an inlier of either model, in radians.
         scores : Float64Array or None
             Match scores with shape (M,), higher for more reliable matches, which
             rank the matches for PROSAC.
@@ -155,61 +142,182 @@ class TwoViewEstimator:
         Returns
         -------
         tuple[TwoViewGeometry, IndexArray]
-            The geometry and the indices of the inlier matches, ascending; none
-            when the pair is degenerate.
+            The geometry, with its candidate poses unresolved, and the indices of
+            the inlier matches, ascending; none when the pair is degenerate.
         """
         parameters = self.parameters
         count = len(first_rays)
-        degenerate = (
-            TwoViewGeometry(
-                configuration=TwoViewConfiguration.DEGENERATE,
-                pose=None,
-                inlier_count=0,
-                median_triangulation_angle=0.0,
-                rotation_inlier_ratio=0.0,
-            ),
-            np.empty(0, dtype=np.intp),
-        )
+        no_inliers = np.empty(0, dtype=np.intp)
         if count < parameters.minimum_inlier_count:
-            return degenerate
+            return (TwoViewGeometry.degenerate(), no_inliers)
         # PROSAC samples the rows in their order: the best scores first.
         order = (
             np.argsort(-scores, kind="stable")
             if scores is not None
             else np.arange(count, dtype=np.intp)
         )
-        result = runner.run(RayPairs(first_rays[order], second_rays[order]))
-        inliers = np.sort(order[result.is_inlier])
+        data = RayPairs(first_rays[order], second_rays[order])
+        consensus = parameters.consensus
+        essential = consensus.runner(
+            parameters.method.solver(parameters.distance),
+            EpipolarResidualCalculator(distance=parameters.distance),
+            threshold,
+        ).try_run(data)
+        essential_inliers = self._inliers(essential, order)
+        minimum_count = max(
+            parameters.minimum_inlier_count, parameters.minimum_inlier_ratio * count
+        )
+        is_essential = len(essential_inliers) >= minimum_count
+        homography, homography_inliers = self._homography(
+            first_rays,
+            second_rays,
+            order,
+            essential_inliers if is_essential else None,
+            threshold,
+        )
+        is_homography = len(homography_inliers) >= minimum_count
+        ratio = (
+            len(homography_inliers) / len(essential_inliers)
+            if len(essential_inliers) > 0
+            else np.inf
+        )
         if (
-            len(inliers) < parameters.minimum_inlier_count
-            or len(inliers) < parameters.minimum_inlier_ratio * count
+            is_homography
+            and homography is not None
+            and (not is_essential or ratio > parameters.planar_inlier_ratio)
         ):
-            return degenerate
-        pose = result.model
+            planar = self._from_homography(
+                homography.model,
+                homography_inliers,
+                first_rays,
+                second_rays,
+                threshold,
+                ratio,
+            )
+            if planar is not None:
+                return (planar, homography_inliers)
+        if not is_essential or essential is None:
+            return (TwoViewGeometry.degenerate(), no_inliers)
+        pose = essential.model
         angle = self._median_triangulation_angle(
-            pose, first_rays[inliers], second_rays[inliers]
+            pose, first_rays[essential_inliers], second_rays[essential_inliers]
         )
-        rotation_ratio = self._rotation_inlier_ratio(
-            first_rays[inliers], second_rays[inliers], threshold
-        )
-        is_panoramic = (
-            rotation_ratio >= parameters.panoramic_inlier_ratio
-            or angle < parameters.minimum_triangulation_angle
-        )
-        configuration = (
-            TwoViewConfiguration.PANORAMIC
-            if is_panoramic
-            else TwoViewConfiguration.CALIBRATED
+        baseline_ratio = (
+            homography.model.baseline_ratio if homography is not None else 0.0
         )
         return (
             TwoViewGeometry(
-                configuration=configuration,
-                pose=pose,
-                inlier_count=len(inliers),
-                median_triangulation_angle=angle,
-                rotation_inlier_ratio=rotation_ratio,
+                configuration=TwoViewConfiguration.CALIBRATED,
+                candidate_poses=(pose,),
+                candidate_triangulation_angles=(angle,),
+                selected_pose_index=0,
+                inlier_count=len(essential_inliers),
+                homography_inlier_ratio=ratio,
+                baseline_ratio=baseline_ratio,
             ),
-            inliers,
+            essential_inliers,
+        )
+
+    def _from_homography(
+        self,
+        homography: HomographyMatrix,
+        inliers: IndexArray,
+        first_rays: Float64Array,
+        second_rays: Float64Array,
+        threshold: float,
+        ratio: float,
+    ) -> TwoViewGeometry | None:
+        # The panoramic or planar geometry of a homography, or None when no split
+        # puts the inliers in front of the cameras.
+        parameters = self.parameters
+        first = first_rays[inliers]
+        second = second_rays[inliers]
+        decomposition = HomographyDecomposition(
+            method=parameters.decomposition_method,
+            rotation_tolerance=parameters.pure_rotation_tolerance * threshold,
+        )
+        planar_poses = decomposition.poses(homography, RayPairs(first, second))
+        if not planar_poses:
+            return None
+        if planar_poses[0].is_pure_rotation:
+            return TwoViewGeometry(
+                configuration=TwoViewConfiguration.PANORAMIC,
+                candidate_poses=(planar_poses[0].pose,),
+                candidate_triangulation_angles=(0.0,),
+                selected_pose_index=0,
+                inlier_count=len(inliers),
+                homography_inlier_ratio=ratio,
+                baseline_ratio=homography.baseline_ratio,
+            )
+        poses = tuple(self._unit_translation(planar.pose) for planar in planar_poses)
+        return TwoViewGeometry(
+            configuration=TwoViewConfiguration.PLANAR,
+            candidate_poses=poses,
+            candidate_triangulation_angles=tuple(
+                self._median_triangulation_angle(pose, first, second) for pose in poses
+            ),
+            selected_pose_index=0,
+            inlier_count=len(inliers),
+            homography_inlier_ratio=ratio,
+            baseline_ratio=homography.baseline_ratio,
+        )
+
+    def _homography(
+        self,
+        first_rays: Float64Array,
+        second_rays: Float64Array,
+        order: IndexArray,
+        essential_inliers: IndexArray | None,
+        threshold: float,
+    ) -> tuple[ConsensusResult[HomographyMatrix] | None, IndexArray]:
+        # The homography of the matches and its inliers, ascending. Only the ratio
+        # of its inliers to those of a valid essential matrix matters then, so it is
+        # fitted to those inliers, and drawing stops once a homography explaining
+        # the planar inlier ratio of them would have been found at the confidence:
+        # a handful of samples instead of thousands on scenes that are not planar.
+        parameters = self.parameters
+        consensus = parameters.homography_consensus
+        runner_iterations: int | None = None
+        if essential_inliers is None:
+            rows = order
+        else:
+            is_inlier = np.zeros(len(first_rays), dtype=np.bool_)
+            is_inlier[essential_inliers] = True
+            rows = order[is_inlier[order]]
+            outlier_free = parameters.planar_inlier_ratio**_HOMOGRAPHY_SAMPLE_SIZE
+            runner_iterations = (
+                math.ceil(
+                    math.log(1.0 - consensus.confidence) / math.log1p(-outlier_free)
+                )
+                if outlier_free < 1.0
+                else 1
+            )
+        if len(rows) < _HOMOGRAPHY_SAMPLE_SIZE:
+            return (None, np.empty(0, dtype=np.intp))
+        homography = consensus.runner(
+            HomographySolver(distance=parameters.homography_distance),
+            HomographyResidualCalculator(distance=parameters.homography_distance),
+            threshold,
+            runner_iterations,
+        ).try_run(RayPairs(first_rays[rows], second_rays[rows]))
+        return (homography, self._inliers(homography, rows))
+
+    @staticmethod
+    def _inliers[ModelT](
+        result: ConsensusResult[ModelT] | None, order: IndexArray
+    ) -> IndexArray:
+        # The inliers of a consensus result in the original order of the matches.
+        if result is None:
+            return np.empty(0, dtype=np.intp)
+        return np.sort(order[result.is_inlier])
+
+    @staticmethod
+    def _unit_translation(pose: Pose) -> Pose:
+        # The pose with its translation, in units of the plane distance, made unit.
+        translation = np.asarray(pose.translation, dtype=np.float64)
+        return Pose(
+            rotation=RotationMatrix(value=pose.rotation_matrix),
+            translation=translation / np.linalg.norm(translation),
         )
 
     def _median_triangulation_angle(
@@ -228,15 +336,3 @@ class TwoViewEstimator:
         )
         angles = triangulated.triangulation_angles[triangulated.is_valid]
         return float(np.median(angles)) if len(angles) > 0 else 0.0
-
-    @staticmethod
-    def _rotation_inlier_ratio(
-        first_rays: Float64Array, second_rays: Float64Array, threshold: float
-    ) -> float:
-        # The Kabsch rotation of the first rays onto the second explains the matches
-        # of a pure rotation within the threshold.
-        rotation = RotationMatrix.align_vectors(first_rays, second_rays)
-        rotated = first_rays @ np.asarray(rotation.rotation_matrix, dtype=np.float64).T
-        chords = np.linalg.norm(rotated - second_rays, axis=-1)
-        angles = 2.0 * np.arcsin(np.minimum(0.5 * chords, 1.0))
-        return float(np.mean(angles <= threshold))
