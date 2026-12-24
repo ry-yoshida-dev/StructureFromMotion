@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from array_type import IntegerArray
-from multi_view_geometry import RayTriangulator, TriangulationMethod, ViewRays
+from multi_view_geometry import TriangulationAngles
 
 from ..state import ModelState, ReprojectionErrors
 from .parameters import FilterParameters
@@ -54,16 +54,8 @@ class ObservationFilter:
                 table.track_indices[remaining], return_inverse=True
             )
             centers, _ = state.world_rays(remaining)
-            # Rays from the centers through the points meet exactly at the points, so
-            # the midpoint reproduces them and reports their triangulation angles.
-            angles = (
-                RayTriangulator(method=TriangulationMethod.MIDPOINT, iterations=0)
-                .triangulate(
-                    ViewRays(centers, state.points[track_ids][local] - centers),
-                    local,
-                    len(track_ids),
-                )
-                .triangulation_angles
+            angles = TriangulationAngles.largest(
+                state.points[track_ids][local] - centers, local, len(track_ids)
             )
             state.remove_points(
                 track_ids[angles < self.parameters.minimum_triangulation_angle]
