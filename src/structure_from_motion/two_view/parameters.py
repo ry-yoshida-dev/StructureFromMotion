@@ -55,9 +55,11 @@ class TwoViewParameters:
         Largest error of an inlier of either model, COLMAP's ``max_error``.
     minimum_inlier_count : int, default 15
         Fewest inliers of a verified pair, COLMAP's ``min_num_inliers``.
-    minimum_inlier_ratio : float, default 0.25
+    minimum_inlier_ratio : float, default 0.0
         Smallest fraction of the matches that must be inliers, COLMAP's
-        ``min_inlier_ratio``.
+        ``min_inlier_ratio`` of ``TwoViewGeometryOptions``, which is disabled
+        by default; COLMAP's 0.25 is the a priori inlier ratio that bounds its
+        RANSAC iterations, not a check.
     planar_inlier_ratio : float, default 0.8
         Ratio of homography to essential inliers above which the pair is planar or
         panoramic, COLMAP's ``max_H_inlier_ratio``.
@@ -104,7 +106,7 @@ class TwoViewParameters:
     )
     max_error_pixels: float = 4.0
     minimum_inlier_count: int = 15
-    minimum_inlier_ratio: float = 0.25
+    minimum_inlier_ratio: float = 0.0
     planar_inlier_ratio: float = 0.8
     pure_rotation_tolerance: float = 0.5
     triangulation_method: TriangulationMethod = TriangulationMethod.OPTIMAL_ANGULAR

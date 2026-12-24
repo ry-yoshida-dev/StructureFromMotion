@@ -31,7 +31,8 @@ class VisibilityPyramidNextViewSelector(NextViewSelector):
     Parameters
     ----------
     level_count : int, default 6
-        Number of pyramid levels, the number COLMAP uses.
+        Number of pyramid levels, COLMAP's
+        ``ObservationManager::kNumPoint3DVisibilityPyramidLevels``.
 
     Raises
     ------

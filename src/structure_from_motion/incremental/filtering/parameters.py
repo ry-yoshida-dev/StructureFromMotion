@@ -33,7 +33,9 @@ class FilterParameters:
     image_filter_start_count : int, default 20
         Fewest registered images from which images are filtered while a model
         grows, since the intrinsics still change much before; COLMAP hard-codes
-        this count. A finished model is filtered regardless of its size.
+        this count as ``kMinNumFrames`` in ``IncrementalMapper::FilterFrames``.
+        Unlike in COLMAP, a finished model is filtered regardless of its size, so
+        that a small model grown from a wrong pose loses its images.
 
     Raises
     ------

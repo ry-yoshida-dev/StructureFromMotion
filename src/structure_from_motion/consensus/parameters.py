@@ -40,9 +40,15 @@ class ConsensusParameters:
         How minimal samples are drawn. For PROSAC, the caller orders the rows
         from the most to the least reliable.
     confidence : float, default 0.9999
-        Probability of having drawn an all-inlier sample before stopping.
+        Probability of having drawn an all-inlier sample before stopping. COLMAP
+        runs LO-RANSAC at 0.999 for two-view geometry and 0.99999 for the
+        absolute pose, with at least 100 trials and three times the trials its
+        confidence asks for; this package instead runs MAGSAC++ with PROSAC and
+        local optimization at one confidence for every stage, and takes no
+        minimum of trials.
     max_iterations : int, default 10000
-        Most minimal samples per run.
+        Most minimal samples per run, COLMAP's ``max_num_trials`` of two-view
+        geometry and absolute pose.
     local_optimizer : LocalOptimizer, optional
         Polishing of every new best model; defaults to LO+.
     final_optimizer : LocalOptimizer, optional

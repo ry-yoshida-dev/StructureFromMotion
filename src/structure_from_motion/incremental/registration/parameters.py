@@ -27,7 +27,10 @@ class RegistrationParameters:
         Fewest inliers of a registered image; also the fewest visible points of
         a candidate.
     minimum_inlier_ratio : float, default 0.25
-        Smallest fraction of the visible points that must be inliers.
+        Smallest fraction of the visible points that must be inliers. COLMAP
+        passes its ``abs_pose_min_inlier_ratio`` only to RANSAC, to bound the
+        iterations; here it also rejects a registration, a check COLMAP does not
+        make.
     max_failure_count : int, default 3
         Failed registrations after which an image is no longer tried in a model.
     consensus : ConsensusParameters, optional
