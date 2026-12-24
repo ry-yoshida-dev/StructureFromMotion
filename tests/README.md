@@ -18,12 +18,12 @@ Pytest suite for the `structure_from_motion` package. Synthetic scenes with know
 | [alignment.py](alignment.py) | `SimilarityAlignment`: Umeyama alignment of a model to the truth |
 | [accuracy.py](accuracy.py) | `Accuracy`: rotation, center, and point errors of an aligned model |
 | [test_features.py](test_features.py) | Input validation, keypoint tables, rays, and angular resolution |
-| [test_consensus.py](test_consensus.py) | Evaluators, sampling, and runners of the consensus settings |
-| [test_two_view.py](test_two_view.py) | Relative poses, inlier matches, configurations, and scores of verified pairs |
+| [test_consensus.py](test_consensus.py) | Evaluators, sampling, iteration caps, and runners of the consensus settings |
+| [test_two_view.py](test_two_view.py) | Relative poses, inlier matches, calibrated, planar, panoramic, and degenerate configurations, and the resolution of planar ambiguities |
 | [test_correspondence.py](test_correspondence.py) | Tracks, observation tables, and the choice of verified pairs |
 | [test_next_view.py](test_next_view.py) | Next view scores against COLMAP's visibility pyramid, ranking, and failures |
 | [test_triangulation.py](test_triangulation.py) | Creation, trimming, continuation, completion, and re-triangulation of tracks |
 | [test_filtering.py](test_filtering.py) | Removal of moved points and narrow points |
-| [test_adjustment.py](test_adjustment.py) | Intrinsic refinement masks, the global schedule, local images, and the gauge |
+| [test_adjustment.py](test_adjustment.py) | Intrinsic refinement masks and focal length ties, the global schedule, local images, and the gauge |
 | [test_initialization.py](test_initialization.py) | Initial pair orders, rotation loops, relaxation, and the start of a model |
 | [test_mapper.py](test_mapper.py) | End-to-end accuracy per scenario, components, determinism, alternative methods, focal refinement, and the result |
