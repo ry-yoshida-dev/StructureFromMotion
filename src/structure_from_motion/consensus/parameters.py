@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from sample_consensus import (
+    IterativeRefitLocalOptimizer,
+    LocalOptimizer,
+    LoPlusLocalOptimizer,
+    ProsacSampler,
+    ResidualCalculator,
+    SACRunner,
+    Sampler,
+    Solver,
+    TerminationCriterion,
+    UniformSampler,
+)
+
+from .evaluator import ConsensusEvaluator
+from .sampling import ConsensusSampling
+
+
+def _final_optimizer() -> LocalOptimizer:
+    return IterativeRefitLocalOptimizer(iterations=10)
+
+
+@dataclass(frozen=True)
+class ConsensusParameters:
+    """
+    Settings of the sample consensus runs of one stage.
+
+    A runner is built once per threshold and reused for every run of the stage,
+    so its evaluator is prepared once. Each run starts its random generator from
+    the same seed, so its result depends on its data only, not on the order of
+    the runs.
+
+    Parameters
+    ----------
+    evaluator : ConsensusEvaluator, default ConsensusEvaluator.MAGSAC_PLUS_PLUS
+        How models are ranked.
+    sampling : ConsensusSampling, default ConsensusSampling.PROSAC
+        How minimal samples are drawn. For PROSAC, the caller orders the rows
+        from the most to the least reliable.
+    confidence : float, default 0.9999
+        Probability of having drawn an all-inlier sample before stopping, as in
+        COLMAP.
+    max_iterations : int, default 10000
+        Most minimal samples per run.
+    local_optimizer : LocalOptimizer, optional
+        Polishing of every new best model; defaults to LO+.
+    final_optimizer : LocalOptimizer, optional
+        Polishing of the winning model; defaults to ten iterative re-fits.
+    seed : int, default 0
+        Seed of every run.
+
+    Raises
+    ------
+    ValueError
+        If the confidence is not in (0, 1) or the iterations are not positive.
+    """
+
+    evaluator: ConsensusEvaluator = ConsensusEvaluator.MAGSAC_PLUS_PLUS
+    sampling: ConsensusSampling = ConsensusSampling.PROSAC
+    confidence: float = 0.9999
+    max_iterations: int = 10_000
+    local_optimizer: LocalOptimizer = field(default_factory=LoPlusLocalOptimizer)
+    final_optimizer: LocalOptimizer = field(default_factory=_final_optimizer)
+    seed: int = 0
+
+    def __post_init__(self) -> None:
+        """Validate the settings."""
+        if not 0.0 < self.confidence < 1.0:
+            raise ValueError(
+                f"Invalid confidence: must lie in (0, 1), got {self.confidence}."
+            )
+        if self.max_iterations < 1:
+            raise ValueError(
+                f"Invalid max iterations: must be positive, got {self.max_iterations}."
+            )
+
+    def runner[DataT, ModelT](
+        self,
+        solver: Solver[DataT, ModelT],
+        residual_calculator: ResidualCalculator,
+        threshold: float,
+    ) -> SACRunner[DataT, ModelT]:
+        """
+        Build a runner for one inlier threshold.
+
+        Parameters
+        ----------
+        solver : Solver
+            Minimal and weighted solver.
+        residual_calculator : ResidualCalculator
+            Residuals matching the solver.
+        threshold : float
+            Largest residual of an inlier.
+        """
+        sampler: Sampler = (
+            ProsacSampler() if self.sampling.is_ranked else UniformSampler()
+        )
+        return SACRunner(
+            solver=solver,
+            residual_calculator=residual_calculator,
+            evaluator_config=self.evaluator.config(threshold),
+            sampler=sampler,
+            local_optimizer=self.local_optimizer,
+            final_optimizer=self.final_optimizer,
+            termination=TerminationCriterion(
+                confidence=self.confidence, max_iterations=self.max_iterations
+            ),
+            seed=self.seed,
+        )
