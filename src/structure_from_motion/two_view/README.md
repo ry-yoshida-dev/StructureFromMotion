@@ -12,6 +12,6 @@ Geometric verification of matched image pairs as COLMAP does it: an essential ma
 | [configuration.py](configuration.py) | `TwoViewConfiguration`: what a pair's matches determine (calibrated, planar, panoramic, degenerate) |
 | [geometry.py](geometry.py) | `TwoViewGeometry`: configuration, candidate and selected poses, and the evidence of a verified pair |
 | [parameters.py](parameters.py) | `TwoViewParameters`: thresholds, solvers, classification ratios, and consensus settings |
-| [estimator.py](estimator.py) | `TwoViewEstimator`: verification of every pair into a view graph of inlier matches |
+| [estimator.py](estimator.py) | `TwoViewEstimator`: verification of every pair, serially or in parallel, into a view graph of inlier matches |
 | [rotation_loops.py](rotation_loops.py) | `RotationLoops`: rotation errors of the triangles of the view graph through a pair |
-| [planar_ambiguity_resolver.py](planar_ambiguity_resolver.py) | `PlanarAmbiguityResolver`: the pose of each planar pair that closes its loops |
+| [planar_ambiguity_resolver.py](planar_ambiguity_resolver.py) | `PlanarAmbiguityResolver`: the pose of each planar pair that closes its loops clearly better, or none |

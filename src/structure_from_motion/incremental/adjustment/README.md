@@ -2,7 +2,7 @@
 
 ## Overview
 
-Bundle adjustment of the model: local adjustment around each new image, global adjustment as the model grows, intrinsic refinement, and the gauge.
+Bundle adjustment of the model: local adjustment around each new image, global adjustment as the model grows, intrinsic refinement, and the gauge, all expressed as BundleAdjustment parameter masks.
 
 ## Components
 

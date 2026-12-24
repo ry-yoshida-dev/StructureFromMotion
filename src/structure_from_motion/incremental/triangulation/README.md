@@ -2,7 +2,7 @@
 
 ## Overview
 
-Points of the model from the rays of registered images: new tracks, continued tracks, completion after adjustment, and re-triangulation of tracks that failed before.
+Points of the model from the rays of registered images: new tracks, continued tracks, completion after adjustment, and re-triangulation of the tracks of under-reconstructed image pairs.
 
 ## Components
 

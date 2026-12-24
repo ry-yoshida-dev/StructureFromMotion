@@ -1,4 +1,4 @@
-# next_view_selectors
+# selectors
 
 ## Overview
 
