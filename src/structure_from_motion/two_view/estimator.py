@@ -39,7 +39,8 @@ class TwoViewEstimator:
     within the noise, and planar otherwise, with its poses from the decomposition
     of the homography; else the pair is calibrated, with the pose of the essential
     matrix. The inliers are triangulated to measure their angles. Finally, the
-    two-fold ambiguity of planar pairs is resolved by the loops of the view graph.
+    two-fold ambiguity of planar pairs is resolved by the other pairs of the view
+    graph.
 
     Parameters
     ----------
@@ -234,6 +235,7 @@ class TwoViewEstimator:
                 configuration=TwoViewConfiguration.CALIBRATED,
                 candidate_poses=(pose,),
                 candidate_triangulation_angles=(angle,),
+                candidate_normals=np.empty((0, 3)),
                 selected_pose_index=0,
                 is_pose_resolved=True,
                 inlier_count=len(essential_inliers),
@@ -269,6 +271,7 @@ class TwoViewEstimator:
                 configuration=TwoViewConfiguration.PANORAMIC,
                 candidate_poses=(planar_poses[0].pose,),
                 candidate_triangulation_angles=(0.0,),
+                candidate_normals=np.empty((0, 3)),
                 selected_pose_index=0,
                 is_pose_resolved=True,
                 inlier_count=len(inliers),
@@ -281,6 +284,9 @@ class TwoViewEstimator:
             candidate_poses=poses,
             candidate_triangulation_angles=tuple(
                 self._median_triangulation_angle(pose, first, second) for pose in poses
+            ),
+            candidate_normals=np.array(
+                [planar.normal for planar in planar_poses], dtype=np.float64
             ),
             selected_pose_index=0,
             is_pose_resolved=len(poses) <= 1,

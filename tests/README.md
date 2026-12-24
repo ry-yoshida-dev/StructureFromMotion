@@ -2,7 +2,7 @@
 
 ## Overview
 
-Pytest suite for the `structure_from_motion` package. Synthetic scenes with known poses and points cover orbits and forward motion, volumes and planes, pinhole, distorted, and fisheye lenses, noise, wrong matches, and disconnected components; reconstructions are compared with the truth after similarity alignment.
+Pytest suite for the `structure_from_motion` package. Synthetic scenes with known poses and points cover orbits, forward motion, and aerial strips, volumes and planes, pinhole, distorted, and fisheye lenses, noise, wrong matches, and disconnected components; reconstructions are compared with the truth after similarity alignment.
 
 ## Components
 
@@ -11,7 +11,7 @@ Pytest suite for the `structure_from_motion` package. Synthetic scenes with know
 | [conftest.py](conftest.py) | Shared scene and correspondence graph, and models registered at true poses |
 | [scene_generator.py](scene_generator.py) | `SceneGenerator`: synthetic cameras, points, keypoints, and scored matches with outliers |
 | [synthetic_scene.py](synthetic_scene.py) | `SyntheticScene`: matched images with their true poses and points |
-| [camera_layout.py](camera_layout.py) | `CameraLayout`: orbit or forward motion |
+| [camera_layout.py](camera_layout.py) | `CameraLayout`: orbit, forward motion, or aerial strip |
 | [point_layout.py](point_layout.py) | `PointLayout`: volume or plane |
 | [lens.py](lens.py) | `Lens`: pinhole, radial-tangential, or fisheye cameras |
 | [axis_rotation.py](axis_rotation.py) | `AxisRotation`: rotations about a coordinate axis to perturb poses |
@@ -19,11 +19,11 @@ Pytest suite for the `structure_from_motion` package. Synthetic scenes with know
 | [accuracy.py](accuracy.py) | `Accuracy`: rotation, center, and point errors of an aligned model |
 | [test_features.py](test_features.py) | Input validation, keypoint tables, rays, and angular resolution |
 | [test_consensus.py](test_consensus.py) | Evaluators, sampling, iteration caps, and runners of the consensus settings |
-| [test_two_view.py](test_two_view.py) | Relative poses, inlier matches, calibrated, planar, panoramic, and degenerate configurations, and the resolution of planar ambiguities |
+| [test_two_view.py](test_two_view.py) | Relative poses, inlier matches, calibrated, planar, panoramic, and degenerate configurations, and the resolution of planar ambiguities by loops and plane normals |
 | [test_correspondence.py](test_correspondence.py) | Tracks, observation tables, and the choice of verified pairs |
 | [test_next_view.py](test_next_view.py) | Next view scores against COLMAP's visibility pyramid, ranking, and failures |
 | [test_triangulation.py](test_triangulation.py) | Creation, trimming, continuation, completion, and re-triangulation of tracks |
 | [test_filtering.py](test_filtering.py) | Removal of moved points and narrow points |
 | [test_adjustment.py](test_adjustment.py) | Intrinsic refinement masks and focal length ties, the global schedule, local images, and the gauge |
-| [test_initialization.py](test_initialization.py) | Initial pair orders, rotation loops, relaxation, and the start of a model |
+| [test_initialization.py](test_initialization.py) | Initial pair orders, rotation loops, trust in planar poses, relaxation, and the start of a model |
 | [test_mapper.py](test_mapper.py) | End-to-end accuracy per scenario, components, determinism, alternative methods, focal refinement, and the result |

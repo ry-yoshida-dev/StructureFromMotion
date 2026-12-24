@@ -18,6 +18,9 @@ from .point_layout import PointLayout
 from .synthetic_scene import SyntheticScene
 
 _COMPONENT_SPACING = 1000.0
+# Distance between the cameras of a strip, at a height of 10: neighbors see the
+# ground at about 17 degrees.
+_STRIP_SPACING = 4.0
 
 
 @dataclass(frozen=True)
@@ -119,25 +122,37 @@ class SceneGenerator:
         self, count: int, generator: np.random.Generator
     ) -> tuple[Float64Array, Float64Array]:
         # World-to-camera rotations (C, 3, 3) and centers (C, 3).
-        if self.camera_layout is CameraLayout.ORBIT:
-            angles = np.linspace(0.0, 2.0 * np.pi, count, endpoint=False)
-            heights = 1.5 + 0.5 * np.sin(3.0 * angles)
-            centers = np.stack(
-                [7.0 * np.cos(angles), 7.0 * np.sin(angles), heights], axis=1
-            )
-            targets = generator.normal(0.0, 0.2, (count, 3))
-            up = np.array([0.0, 0.0, 1.0])
-        else:
-            steps = np.arange(count, dtype=np.float64)
-            centers = np.stack(
-                [0.3 * np.sin(0.3 * steps), np.zeros(count), steps], axis=1
-            )
-            targets = (
-                centers
-                + np.array([0.0, 0.0, 10.0])
-                + generator.normal(0.0, 0.5, (count, 3))
-            )
-            up = np.array([0.0, -1.0, 0.0])
+        steps = np.arange(count, dtype=np.float64)
+        match self.camera_layout:
+            case CameraLayout.ORBIT:
+                angles = np.linspace(0.0, 2.0 * np.pi, count, endpoint=False)
+                heights = 1.5 + 0.5 * np.sin(3.0 * angles)
+                centers = np.stack(
+                    [7.0 * np.cos(angles), 7.0 * np.sin(angles), heights], axis=1
+                )
+                targets = generator.normal(0.0, 0.2, (count, 3))
+                up = np.array([0.0, 0.0, 1.0])
+            case CameraLayout.FORWARD_MOTION:
+                centers = np.stack(
+                    [0.3 * np.sin(0.3 * steps), np.zeros(count), steps], axis=1
+                )
+                targets = (
+                    centers
+                    + np.array([0.0, 0.0, 10.0])
+                    + generator.normal(0.0, 0.5, (count, 3))
+                )
+                up = np.array([0.0, -1.0, 0.0])
+            case CameraLayout.STRIP:
+                centers = np.stack(
+                    [_STRIP_SPACING * steps, np.zeros(count), np.full(count, 10.0)],
+                    axis=1,
+                )
+                targets = (
+                    centers
+                    + np.array([10.0, 0.0, -10.0])
+                    + generator.normal(0.0, 0.5, (count, 3))
+                )
+                up = np.array([0.0, 0.0, 1.0])
         forward = targets - centers
         forward /= np.linalg.norm(forward, axis=1, keepdims=True)
         right = np.cross(forward, up)
@@ -148,21 +163,35 @@ class SceneGenerator:
     def _points(self, generator: np.random.Generator) -> Float64Array:
         count = self.point_count
         is_plane = self.point_layout is PointLayout.PLANE
-        if self.camera_layout is CameraLayout.ORBIT:
-            if is_plane:
-                points = generator.uniform(-3.5, 3.5, (count, 3))
-                points[:, 2] = 0.0
+        match self.camera_layout:
+            case CameraLayout.ORBIT:
+                if is_plane:
+                    points = generator.uniform(-3.5, 3.5, (count, 3))
+                    points[:, 2] = 0.0
+                    return points
+                return generator.uniform(-2.5, 2.5, (count, 3))
+            case CameraLayout.STRIP:
+                end = _STRIP_SPACING * (self.image_count // self.component_count)
+                points = generator.uniform(
+                    [-8.0, -6.0, 0.0], [end + 30.0, 6.0, 3.0], (count, 3)
+                )
+                if is_plane:
+                    points[:, 2] = 0.0
                 return points
-            return generator.uniform(-2.5, 2.5, (count, 3))
-        length = float(self.image_count // self.component_count) + 15.0
-        if is_plane:
-            points = generator.uniform([-8.0, 0.0, 2.0], [8.0, 0.0, length], (count, 3))
-            points[:, 1] = 1.5
-            return points
-        # The walls of a street: points beside the path, none ahead on it.
-        points = generator.uniform([2.0, -3.0, 2.0], [6.0, 3.0, length], (count, 3))
-        points[:, 0] *= generator.choice([-1.0, 1.0], count)
-        return points
+            case CameraLayout.FORWARD_MOTION:
+                length = float(self.image_count // self.component_count) + 15.0
+                if is_plane:
+                    points = generator.uniform(
+                        [-8.0, 0.0, 2.0], [8.0, 0.0, length], (count, 3)
+                    )
+                    points[:, 1] = 1.5
+                    return points
+                # The walls of a street: points beside the path, none ahead on it.
+                points = generator.uniform(
+                    [2.0, -3.0, 2.0], [6.0, 3.0, length], (count, 3)
+                )
+                points[:, 0] *= generator.choice([-1.0, 1.0], count)
+                return points
 
     def _keypoints(
         self,

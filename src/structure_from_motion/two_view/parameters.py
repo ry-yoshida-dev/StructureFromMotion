@@ -83,7 +83,8 @@ class TwoViewParameters:
         configurations nor the reconstructions of the test scenes, while they
         take a quarter of the time of two-view estimation.
     ambiguity_resolver : PlanarAmbiguityResolver, optional
-        Choice between the two poses of planar pairs by the loops of the view graph.
+        Choice between the two poses of planar pairs by the rotation loops and the
+        plane normals of the other pairs.
     execution : ParallelExecutor, optional
         Where the pairs are verified; serially by default (see
         :class:`ParallelExecutor`). Every backend gives identical results.

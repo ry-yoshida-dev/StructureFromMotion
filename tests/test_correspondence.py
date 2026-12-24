@@ -75,7 +75,9 @@ def _geometry(configuration: TwoViewConfiguration) -> TwoViewGeometry:
     pose = Pose(
         rotation=RotationMatrix(value=np.eye(3)), translation=np.array([1.0, 0.0, 0.0])
     )
-    return TwoViewGeometry(configuration, (pose,), (0.1,), 0, True, 20, 0.0, 0.0)
+    return TwoViewGeometry(
+        configuration, (pose,), (0.1,), np.empty((0, 3)), 0, True, 20, 0.0, 0.0
+    )
 
 
 @pytest.mark.parametrize(

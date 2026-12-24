@@ -7,7 +7,6 @@ from .initial_pair_selectors import (
 from .initialization_trials import InitializationTrials
 from .model_initializer import ModelInitializer
 from .parameters import InitializationParameters
-from .rotation_loop_check import RotationLoopCheck
 
 __all__ = [
     "InitialPairMethod",
@@ -16,6 +15,5 @@ __all__ = [
     "InitializationTrials",
     "ModelInitializer",
     "MostConnectedImageInitialPairSelector",
-    "RotationLoopCheck",
     "WeightedInliersInitialPairSelector",
 ]

@@ -12,7 +12,6 @@ from .initialization import (
     InitialPairSelector,
     ModelInitializer,
     MostConnectedImageInitialPairSelector,
-    RotationLoopCheck,
     WeightedInliersInitialPairSelector,
 )
 from .mapper import IncrementalMapper
@@ -53,7 +52,6 @@ __all__ = [
     "ObservationFilter",
     "RegistrationParameters",
     "ReprojectionErrors",
-    "RotationLoopCheck",
     "TrackTriangulator",
     "TriangulationParameters",
     "VisibilityPyramidNextViewSelector",

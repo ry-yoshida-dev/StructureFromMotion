@@ -21,6 +21,8 @@ from structure_from_motion import (
     MatchedImages,
     NextViewMethod,
     NextViewParameters,
+    PlanarAmbiguityResolver,
+    PlanarResolutionMethod,
     RegistrationParameters,
     RelativePoseMethod,
     StructureFromMotionParameters,
@@ -254,9 +256,11 @@ def test_initial_focal_length_off(
 
 
 @pytest.mark.parametrize("neighbor_count", [1, 2])
-def test_unresolved_planar_chain_fails_closed(neighbor_count: int) -> None:
-    # Planar pairs along a forward-moving chain leave their two poses ambiguous:
-    # the twisted pose triangulates better and once grew a model 91 degrees off.
+def test_forward_planar_chain_returns_no_wrong_model(neighbor_count: int) -> None:
+    # The plane normals resolve every pair of the chain, but its neighbors see the
+    # plane at under 2 degrees, below the smallest relaxed initial angle: no pair
+    # starts a model. The twisted poses triangulate at 35 degrees and once grew a
+    # model 91 degrees off.
     scene = SceneGenerator(
         image_count=16,
         point_count=400,
@@ -265,11 +269,45 @@ def test_unresolved_planar_chain_fails_closed(neighbor_count: int) -> None:
         neighbor_count=neighbor_count,
     ).generate()
     result = _reconstruct(scene)
-    for model in result.models:
-        assert Accuracy.of(model, scene).max_rotation_error_degrees < 0.1
-    if neighbor_count == 1:
-        assert len(result.models) == 0
-        assert np.all(np.equal(result.image_models, -1))
+    assert len(result.models) == 0
+    assert np.all(np.equal(result.image_models, -1))
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_planar_strip_chain_is_reconstructed(seed: int) -> None:
+    # An oblique aerial strip over a plane, each image matched with the next only:
+    # no loop, so only the plane normals resolve the pairs.
+    scene = SceneGenerator(
+        image_count=16,
+        point_count=400,
+        camera_layout=CameraLayout.STRIP,
+        point_layout=PointLayout.PLANE,
+        neighbor_count=1,
+        seed=seed,
+    ).generate()
+    result = _reconstruct(scene)
+    assert result.registration_ratio == 1.0
+    assert len(result.models) == 1
+    assert Accuracy.of(result.models[0], scene).max_rotation_error_degrees < 0.5
+
+
+def test_planar_strip_chain_fails_closed_on_loops() -> None:
+    scene = SceneGenerator(
+        image_count=16,
+        point_count=400,
+        camera_layout=CameraLayout.STRIP,
+        point_layout=PointLayout.PLANE,
+        neighbor_count=1,
+    ).generate()
+    parameters = StructureFromMotionParameters(
+        two_view=TwoViewParameters(
+            ambiguity_resolver=PlanarAmbiguityResolver(
+                method=PlanarResolutionMethod.ROTATION_LOOPS
+            )
+        )
+    )
+    result = _reconstruct(scene, parameters)
+    assert len(result.models) == 0
 
 
 @pytest.mark.parametrize(

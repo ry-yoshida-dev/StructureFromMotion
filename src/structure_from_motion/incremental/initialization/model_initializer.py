@@ -14,7 +14,6 @@ from ..model import ModelState
 from ..triangulation import TrackTriangulator
 from .initialization_trials import InitializationTrials
 from .parameters import InitializationParameters
-from .rotation_loop_check import RotationLoopCheck
 
 
 @dataclass(frozen=True)
@@ -23,9 +22,10 @@ class ModelInitializer:
     Start a model from the best image pair that triangulates well.
 
     Candidate pairs are tried in the selector's order, skipping pairs that move
-    straight forward and planar pairs whose rotation breaks the loops of the view
-    graph: the first image is fixed at the origin and the second placed by the
-    pair's relative pose, their shared tracks are triangulated, and the two views
+    straight forward and planar pairs whose pose the other pairs of the view
+    graph do not confirm (see
+    :meth:`InitializationParameters.is_planar_pose_trusted`): the first image is
+    fixed at the origin and the second placed by the pair's relative pose, their shared tracks are triangulated, and the two views
     are adjusted and filtered. A pair is accepted when enough points remain at a
     wide enough median angle; otherwise the model is reset and the next pair
     tried.
@@ -72,7 +72,6 @@ class ModelInitializer:
         """
         parameters = self.parameters
         selector = parameters.build_selector()
-        loop_check = RotationLoopCheck(parameters.max_rotation_loop_error)
         minimum_count, minimum_angle = parameters.relaxed(relaxation)
         is_forward_motion_limited = parameters.is_forward_motion_limited(relaxation)
         pairs = state.graph.view_graph.pairs
@@ -87,7 +86,7 @@ class ModelInitializer:
                 continue
             if is_forward_motion_limited and self._is_forward(pose):
                 continue
-            if not loop_check.is_consistent(state.graph, pair_index, relaxation):
+            if not parameters.is_planar_pose_trusted(pair.geometry, relaxation):
                 continue
             trials.record(pair_index, pair.images)
             trial_count += 1

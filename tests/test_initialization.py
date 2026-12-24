@@ -15,9 +15,13 @@ from structure_from_motion import (
     ModelInitializer,
     ModelState,
     MostConnectedImageInitialPairSelector,
-    RotationLoopCheck,
+    PlanarAmbiguityResolver,
+    PlanarResolutionMethod,
+    RotationLoopPlanarConsistency,
     StageTimer,
+    StructureFromMotionParameters,
     StructureFromMotionPipeline,
+    TwoViewParameters,
     WeightedInliersInitialPairSelector,
 )
 
@@ -83,42 +87,18 @@ def test_most_connected_image_starts_from_the_best_connected_image(
 
 
 def test_rotation_loops_are_consistent(graph: CorrespondenceGraph) -> None:
-    check = RotationLoopCheck(max_error=math.radians(2.0))
-    pairs = graph.view_graph.pairs
+    consistency = RotationLoopPlanarConsistency()
+    view_graph = graph.view_graph
     errors = [
-        check.median_error(graph, index, pair.geometry.selected_pose_index)
-        for index, pair in enumerate(pairs)
+        consistency.errors(view_graph, index, is_any_candidate=False)
+        for index in range(view_graph.pair_count)
     ]
-    measured = [error for error in errors if error is not None]
+    measured = np.concatenate([error.ravel() for error in errors])
     assert len(measured) > 0
-    assert max(measured) < math.radians(0.5)
-    assert all(check.is_consistent(graph, index, 0) for index in range(len(pairs)))
+    assert float(np.max(measured)) < math.radians(0.5)
 
 
-def test_rotation_loop_check_scopes_to_resolved_planar_pairs() -> None:
-    scene = SceneGenerator(
-        image_count=8, point_count=300, point_layout=PointLayout.PLANE
-    ).generate()
-    graph = StructureFromMotionPipeline().correspondences(scene.images, StageTimer())
-    check = RotationLoopCheck(max_error=math.radians(1e-6))
-    for index, pair in enumerate(graph.view_graph.pairs):
-        geometry = pair.geometry
-        if not geometry.is_ambiguous:
-            continue
-        assert geometry.is_pose_resolved
-        selected = geometry.selected_pose_index
-        selected_error = check.median_error(graph, index, selected)
-        other_error = check.median_error(graph, index, 1 - selected)
-        assert selected_error is not None
-        assert other_error is not None
-        assert selected_error < 0.5 * other_error
-        # A bound far below the loop error fails until relaxed enough.
-        assert not check.is_consistent(graph, index, 0)
-        assert check.is_consistent(graph, index, 40)
-
-
-def test_unresolved_pairs_fail_closed() -> None:
-    # A chain of planar pairs closes no loop, so no pose is resolved.
+def _planar_chain_graph(method: PlanarResolutionMethod) -> CorrespondenceGraph:
     scene = SceneGenerator(
         image_count=6,
         point_count=300,
@@ -126,15 +106,45 @@ def test_unresolved_pairs_fail_closed() -> None:
         point_layout=PointLayout.PLANE,
         neighbor_count=1,
     ).generate()
-    graph = StructureFromMotionPipeline().correspondences(scene.images, StageTimer())
+    parameters = StructureFromMotionParameters(
+        two_view=TwoViewParameters(
+            ambiguity_resolver=PlanarAmbiguityResolver(method=method)
+        )
+    )
+    return StructureFromMotionPipeline(parameters).correspondences(
+        scene.images, StageTimer()
+    )
+
+
+def test_planar_pose_trust_bounds_the_consistency_error() -> None:
+    graph = _planar_chain_graph(PlanarResolutionMethod.PLANE_NORMALS)
+    geometries = [pair.geometry for pair in graph.view_graph.pairs]
+    assert all(geometry.is_ambiguous for geometry in geometries)
+    parameters = InitializationParameters()
+    tight = InitializationParameters(max_pose_consistency_error=math.radians(1e-6))
+    for geometry in geometries:
+        assert geometry.is_pose_resolved
+        assert geometry.pose_consistency_error < math.radians(0.5)
+        assert parameters.is_planar_pose_trusted(geometry, 0)
+        # A bound far below the error fails until relaxed enough.
+        assert not tight.is_planar_pose_trusted(geometry, 0)
+        assert tight.is_planar_pose_trusted(geometry, 40)
+
+
+def test_unresolved_pairs_fail_closed() -> None:
+    # A chain of planar pairs closes no loop, so the loops resolve no pose.
+    graph = _planar_chain_graph(PlanarResolutionMethod.ROTATION_LOOPS)
     pairs = graph.view_graph.pairs
     assert all(not pair.geometry.is_pose_resolved for pair in pairs)
+    assert all(math.isinf(pair.geometry.pose_consistency_error) for pair in pairs)
     candidates = WeightedInliersInitialPairSelector().candidates(
         graph, np.ones(graph.image_count, dtype=np.bool_)
     )
     assert len(candidates) == 0
-    check = RotationLoopCheck(max_error=math.radians(2.0))
-    assert not any(check.is_consistent(graph, index, 2) for index in range(len(pairs)))
+    parameters = InitializationParameters()
+    assert not any(
+        parameters.is_planar_pose_trusted(pair.geometry, 40) for pair in pairs
+    )
 
 
 def test_trials_bound_candidates_and_images() -> None:

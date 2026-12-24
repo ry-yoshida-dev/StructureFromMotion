@@ -19,8 +19,8 @@ class InitialPairSelector(ABC):
         Return the indices of the candidate pairs of ``graph.view_graph``, best first.
 
         Candidates are pairs with a resolved relative pose and a baseline whose
-        images are both available. A planar pair whose two poses the loops of the
-        view graph could not tell apart is no candidate: the wrong pose explains
+        images are both available. A planar pair whose two poses the other pairs of
+        the view graph could not tell apart is no candidate: the wrong pose explains
         the pair as well as the right one, often with a wider triangulation angle,
         and a model grown from it is wrong as a whole while every check of its own
         passes, so such pairs fail closed.
