@@ -34,8 +34,9 @@ class IncrementalMapperParameters(MapperParameters):
     filtering : FilterParameters, optional
         Checks of observations and points after adjustment.
     minimum_model_size : int, default 10
-        Fewest registered images of a kept model, COLMAP's ``min_model_size``,
-        lowered to 80 % of the images when that is fewer, but not below 2.
+        Fewest registered images of a kept model other than the first, COLMAP's
+        ``min_model_size``, lowered to half the images when that is fewer, but
+        not below 2 (see :meth:`IncrementalMapper.effective_minimum_model_size`).
     max_model_count : int, default 50
         Most models reconstructed, COLMAP's ``max_num_models``.
     max_model_trial_count : int, default 200

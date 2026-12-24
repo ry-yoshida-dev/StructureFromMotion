@@ -161,16 +161,22 @@ def test_trials_bound_candidates_and_images() -> None:
 
 def test_forward_motion_is_limited_until_the_last_relaxation() -> None:
     parameters = InitializationParameters()
-    assert parameters.is_forward_motion_limited(0)
-    assert parameters.is_forward_motion_limited(1)
-    assert not parameters.is_forward_motion_limited(2)
+    assert parameters.level_count == 5
+    assert all(parameters.is_forward_motion_limited(level) for level in range(4))
+    assert not parameters.is_forward_motion_limited(4)
     assert InitializationParameters(relaxation_count=0).is_forward_motion_limited(0)
 
 
 def test_relaxation_halves_thresholds() -> None:
     parameters = InitializationParameters()
-    assert parameters.relaxed(0) == (100, math.radians(16.0))
-    assert parameters.relaxed(2) == (25, math.radians(4.0))
+    # COLMAP halves the point count, then the angle, twice over.
+    assert [parameters.relaxed(level) for level in range(5)] == [
+        (100, math.radians(16.0)),
+        (50, math.radians(16.0)),
+        (50, math.radians(8.0)),
+        (25, math.radians(8.0)),
+        (25, math.radians(4.0)),
+    ]
     assert parameters.build_selector().__class__ is WeightedInliersInitialPairSelector
     most_connected = InitializationParameters(
         method=InitialPairMethod.MOST_CONNECTED_IMAGE
@@ -216,8 +222,8 @@ def test_forward_motion_pairs_are_skipped(graph: CorrespondenceGraph) -> None:
     trials = InitializationTrials(graph.image_count, 2)
     assert not initializer.initialize(state, trials, 0)
     assert int(np.sum(trials.image_trial_counts)) == 0
-    # The last relaxation lifts the limit.
-    assert initializer.initialize(state, trials, 2)
+    # The last level of relaxation lifts the limit.
+    assert initializer.initialize(state, trials, 4)
 
 
 def test_parameters_validate() -> None:

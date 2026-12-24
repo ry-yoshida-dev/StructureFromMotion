@@ -63,7 +63,8 @@ class ModelInitializer:
             Candidates and images tried so far in this pass, which are skipped;
             tried candidates are recorded.
         relaxation : int
-            Number of relaxations of the acceptance thresholds.
+            Level of relaxation of the acceptance thresholds (see
+            :meth:`InitializationParameters.relaxed`).
 
         Returns
         -------

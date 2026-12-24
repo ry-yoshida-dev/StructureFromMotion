@@ -454,24 +454,25 @@ def test_degenerate_inputs_give_no_model(name: str) -> None:
     assert result.registration_ratio == 0.0
 
 
-def test_models_below_the_minimum_size_are_discarded(
+def test_models_after_the_first_below_the_minimum_size_are_discarded(
     components_scene: SyntheticScene,
 ) -> None:
-    # Each component grows a model of 8 images, which is discarded; its images
-    # stay available, so the next relaxations start from them again.
+    # Each component grows a model of 8 images. As in COLMAP, the first is kept
+    # whatever its size, and the others are discarded; their images stay
+    # available, so the next relaxations start from them again.
     parameters = StructureFromMotionParameters(
         mapper=IncrementalMapperParameters(minimum_model_size=9)
     )
     result = _reconstruct(components_scene, parameters)
-    assert result.models == ()
-    assert np.all(np.equal(result.image_models, -1))
+    assert [model.image_count for model in result.models] == [8]
+    assert int(np.count_nonzero(result.image_models >= 0)) == 8
 
 
 def test_minimum_model_size_follows_the_image_count() -> None:
     mapper = IncrementalMapperParameters().build_mapper()
     assert isinstance(mapper, IncrementalMapper)
     assert mapper.effective_minimum_model_size(100) == 10
-    assert mapper.effective_minimum_model_size(10) == 8
+    assert mapper.effective_minimum_model_size(10) == 5
     assert mapper.effective_minimum_model_size(2) == 2
 
 

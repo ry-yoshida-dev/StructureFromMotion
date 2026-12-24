@@ -30,13 +30,16 @@ class InitializationParameters:
     minimum_triangulation_angle : float, default radians(16)
         Smallest median triangulation angle of those points.
     relaxation_count : int, default 2
-        Times both minimums are halved when no pair starts the first model.
+        Relaxations while images remain unregistered, COLMAP's
+        ``kNumInitRelaxations``: each halves the point count in one pass over the
+        images and then the angle in the next, so that the passes take
+        ``2 * relaxation_count + 1`` levels (see :meth:`relaxed`).
     max_forward_motion : float, default 0.95
         Largest component of the unit translation of a pair along the viewing
         direction of its first image; pairs moving more straight forward
         triangulate poorly and are skipped. Unlike COLMAP, which never lifts this
-        check, the last relaxation lifts it, so that a purely forward-moving
-        sequence still starts a model.
+        check, the last level of relaxation lifts it, so that a purely
+        forward-moving sequence still starts a model.
     max_trial_count : int, default 50
         Most candidates tried for one model, a bound COLMAP does not have: each
         trial triangulates and adjusts the pair.
@@ -45,8 +48,9 @@ class InitializationParameters:
     max_pose_consistency_error : float, default radians(2)
         Largest ``pose_consistency_error`` of a resolved planar pair, the median
         error of its rotation loops and plane normals against the other pairs
-        (see :class:`PlanarAmbiguityResolver`), doubled with each relaxation, since
-        evidence through intrinsics far off does not agree tightly; not in COLMAP.
+        (see :class:`PlanarAmbiguityResolver`), doubled with each halving of the
+        angle, since evidence through intrinsics far off does not agree tightly;
+        not in COLMAP.
         It keeps a pair resolved by wrong neighbors from starting a model.
 
     Raises
@@ -109,17 +113,22 @@ class InitializationParameters:
             case InitialPairMethod.MOST_CONNECTED_IMAGE:
                 return MostConnectedImageInitialPairSelector()
 
+    @property
+    def level_count(self) -> int:
+        """Number of levels of relaxation, the first being none: ``2 * relaxation_count + 1``."""
+        return 2 * self.relaxation_count + 1
+
     def relaxed(self, level: int) -> tuple[int, float]:
         """
-        Return the minimum point count and angle after ``level`` relaxations.
+        Return the minimum point count and angle at the level ``level`` of relaxation.
 
-        Each relaxation halves both; COLMAP likewise halves these thresholds
-        when no initial pair starts a model.
+        As in COLMAP's ``IncrementalPipeline::Run``, odd levels halve the point
+        count of the level before and even levels the angle: the point count is
+        halved ``ceil(level / 2)`` times and the angle ``floor(level / 2)`` times.
         """
-        factor = 1 << level
         return (
-            max(1, self.minimum_point_count // factor),
-            self.minimum_triangulation_angle / factor,
+            max(1, self.minimum_point_count >> ((level + 1) // 2)),
+            self.minimum_triangulation_angle / (1 << (level // 2)),
         )
 
     def is_planar_pose_trusted(self, geometry: TwoViewGeometry, level: int) -> bool:
@@ -128,16 +137,16 @@ class InitializationParameters:
 
         A pair with a single candidate always may; an ambiguous pair only when it
         is resolved and its pose consistency error is within the bound, doubled
-        with each relaxation.
+        with each halving of the angle.
         """
         if not geometry.is_ambiguous:
             return True
         return (
             geometry.is_pose_resolved
             and geometry.pose_consistency_error
-            <= self.max_pose_consistency_error * (1 << level)
+            <= self.max_pose_consistency_error * (1 << (level // 2))
         )
 
     def is_forward_motion_limited(self, level: int) -> bool:
-        """Return whether the forward motion is limited after ``level`` relaxations."""
-        return level == 0 or level < self.relaxation_count
+        """Return whether the forward motion is limited at the level ``level`` of relaxation."""
+        return level == 0 or level < self.level_count - 1

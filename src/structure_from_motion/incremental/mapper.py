@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import cast, override
 
 import numpy as np
+from array_type import BoolArray
 
 from ..correspondence import CorrespondenceGraph
 from ..mapper import Mapper
@@ -31,7 +32,8 @@ class IncrementalMapper(Mapper):
     re-triangulation of failed tracks before it and filtering and completion
     after it, until little changes, and then images whose camera turned bogus or
     which lost their points are deregistered. When no image registers any more,
-    the finished model is filtered once more regardless of its size and kept if
+    the finished model is filtered once more regardless of its size, unlike in
+    COLMAP, which filters images only from 20 registered images on, and kept if
     it still has enough images; a model grown from the wrong pose of a planar
     pair loses its images to the focal length check here, and the other pose is
     tried. The next model starts from the remaining images, so disconnected
@@ -55,8 +57,9 @@ class IncrementalMapper(Mapper):
     image_filter : ImageFilter
         Checks of registered images after global adjustment.
     minimum_model_size : int
-        Fewest registered images of a kept model, lowered to 80 % of the images
-        of the graph when that is fewer, but not below 2.
+        Fewest registered images of a kept model other than the first, lowered
+        to half the images of the graph when that is fewer, but not below 2 (see
+        :meth:`effective_minimum_model_size`).
     max_model_count : int
         Most models reconstructed.
     max_model_trial_count : int
@@ -99,19 +102,21 @@ class IncrementalMapper(Mapper):
         """
         Reconstruct every model the graph supports.
 
-        When no pass over the images keeps a model, the thresholds of the
-        initial pair are relaxed, as COLMAP does.
+        As in COLMAP's ``IncrementalPipeline::Run``, passes over the images
+        repeat with the thresholds of the initial pair relaxed level by level
+        (see :meth:`InitializationParameters.relaxed`) until fewer than two
+        images remain unregistered or the most models are kept.
         """
         is_available = np.ones(graph.image_count, dtype=np.bool_)
         models: list[ReconstructedModel] = []
         initialization = self.initializer.parameters
         minimum_size = self.effective_minimum_model_size(graph.image_count)
-        for relaxation in range(initialization.relaxation_count + 1):
+        for relaxation in range(initialization.level_count):
             trials = InitializationTrials(
                 graph.image_count, initialization.max_image_trial_count
             )
             for _ in range(self.max_model_trial_count):
-                if len(models) == self.max_model_count:
+                if self._is_finished(models, is_available):
                     break
                 state = ModelState(graph, is_available)
                 with timer.measure(MappingStage.INITIALIZATION):
@@ -121,22 +126,35 @@ class IncrementalMapper(Mapper):
                 self.grow(state, timer)
                 with timer.measure(MappingStage.FILTERING):
                     _ = self.image_filter.filter(state, is_final=True)
-                if state.registered_count >= minimum_size:
+                # COLMAP keeps the first model whatever its size.
+                if state.registered_count >= (minimum_size if models else 2):
                     models.append(ModelExport.of(state))
                     is_available &= ~state.is_registered
-            if models:
+            if self._is_finished(models, is_available):
                 break
         models.sort(key=lambda model: -model.image_count)
         return models
+
+    def _is_finished(
+        self, models: list[ReconstructedModel], is_available: BoolArray
+    ) -> bool:
+        # Whether no further model may or can be started, as COLMAP stops at its
+        # most models or once fewer than two images remain unregistered.
+        return (
+            len(models) == self.max_model_count
+            or int(np.count_nonzero(is_available)) < 2
+        )
 
     def effective_minimum_model_size(self, image_count: int) -> int:
         """
         Return the fewest registered images of a kept model among ``image_count``.
 
-        It is the minimum model size, lowered to 80 % of the images when that is
-        fewer, but not below 2.
+        It is the minimum model size, lowered to half the images when that is
+        fewer, as COLMAP's ``CustomizeIncrementalPipelineOptions`` does, but not
+        below 2, since a single image is no model. It applies to every model
+        but the first, which COLMAP keeps whatever its size.
         """
-        return max(2, min(self.minimum_model_size, int(0.8 * image_count)))
+        return max(2, min(self.minimum_model_size, int(0.5 * image_count)))
 
     def grow(self, state: ModelState, timer: StageTimer) -> None:
         """
@@ -203,8 +221,10 @@ class IncrementalMapper(Mapper):
             observations = table.of_tracks(tracks)
             with timer.measure(MappingStage.TRIANGULATION):
                 changed += self.triangulator.continue_tracks(state, observations)
-            if changed <= parameters.local_refinement_change_ratio * max(
-                len(observations), 1
+            # COLMAP stops when the changed fraction is below the ratio, or when
+            # nothing was adjusted.
+            if len(observations) == 0 or (
+                changed < parameters.local_refinement_change_ratio * len(observations)
             ):
                 break
 
@@ -228,8 +248,8 @@ class IncrementalMapper(Mapper):
                 changed = self.triangulator.complete_tracks(state)
             with timer.measure(MappingStage.FILTERING):
                 changed += self.observation_filter.filter(state)
-            if changed <= parameters.global_refinement_change_ratio * max(
-                observation_count, 1
+            if observation_count == 0 or (
+                changed < parameters.global_refinement_change_ratio * observation_count
             ):
                 break
         with timer.measure(MappingStage.FILTERING):
