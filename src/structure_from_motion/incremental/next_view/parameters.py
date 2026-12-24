@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .next_view_method import NextViewMethod
-from .next_view_selector import NextViewSelector
-from .next_view_selectors import (
+from .method import NextViewMethod
+from .selector import NextViewSelector
+from .selectors import (
     VisibilityPyramidNextViewSelector,
     VisiblePointCountNextViewSelector,
     VisiblePointRatioNextViewSelector,

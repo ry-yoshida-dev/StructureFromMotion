@@ -9,7 +9,8 @@ from .adjustment import AdjustmentParameters, ModelAdjuster
 from .filtering import FilterParameters, ObservationFilter
 from .initialization import InitializationParameters, ModelInitializer
 from .mapper import IncrementalMapper
-from .registration import ImageRegistrar, NextViewParameters, RegistrationParameters
+from .next_view import NextViewParameters
+from .registration import ImageRegistrar, RegistrationParameters
 from .triangulation import TrackTriangulator, TriangulationParameters
 
 

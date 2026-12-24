@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..state import ModelState
+from ..model import ModelState
 from .parameters import AdjustmentParameters
 
 

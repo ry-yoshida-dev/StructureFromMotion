@@ -5,7 +5,7 @@ from typing import cast
 import numpy as np
 from array_type import Float64Array, IndexArray
 
-from .model_state import ModelState
+from .state import ModelState
 
 
 class ReprojectionErrors:

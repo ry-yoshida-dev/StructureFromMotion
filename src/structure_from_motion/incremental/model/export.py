@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 
 from ...result import ReconstructedModel
-from .model_state import ModelState
 from .reprojection_errors import ReprojectionErrors
+from .state import ModelState
 
 
 class ModelExport:

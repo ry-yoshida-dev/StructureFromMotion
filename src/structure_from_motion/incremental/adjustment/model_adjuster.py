@@ -16,7 +16,7 @@ from camera_parameter import CoordinateHandedness, SingleExtrinsic
 from handedness_rotation import SingleHandedRotation
 from rotation import RotationMatrix
 
-from ..state import ModelState
+from ..model import ModelState
 from .parameters import AdjustmentParameters
 
 

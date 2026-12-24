@@ -12,7 +12,7 @@ from multi_view_geometry import (
 )
 from sample_consensus import SACRunner
 
-from ..state import ModelState
+from ..model import ModelState
 from .parameters import RegistrationParameters
 
 

@@ -6,7 +6,7 @@ import numpy as np
 from array_type import BoolArray, IndexArray, IntegerArray
 from multi_view_geometry import RayTriangulator, ViewRays
 
-from ..state import ModelState, ReprojectionErrors
+from ..model import ModelState, ReprojectionErrors
 from .parameters import TriangulationParameters
 
 

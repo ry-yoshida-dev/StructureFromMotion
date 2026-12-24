@@ -6,8 +6,8 @@ from typing import cast, override
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
 
-from ...state import ModelState
-from ..next_view_selector import NextViewSelector
+from ...model import ModelState
+from ..selector import NextViewSelector
 
 _MAX_LEVEL_COUNT = 16
 

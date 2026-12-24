@@ -12,8 +12,9 @@ from ..timing import MappingStage, StageTimer
 from .adjustment import AdjustmentScheduler, ModelAdjuster
 from .filtering import ObservationFilter
 from .initialization import ModelInitializer
-from .registration import ImageRegistrar, NextViewSelector
-from .state import ModelExport, ModelState
+from .model import ModelExport, ModelState
+from .next_view import NextViewSelector
+from .registration import ImageRegistrar
 from .triangulation import TrackTriangulator
 
 

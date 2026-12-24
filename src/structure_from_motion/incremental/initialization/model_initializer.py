@@ -7,7 +7,7 @@ import numpy as np
 
 from ..adjustment import ModelAdjuster
 from ..filtering import ObservationFilter
-from ..state import ModelState
+from ..model import ModelState
 from ..triangulation import TrackTriangulator
 from .parameters import InitializationParameters
 from .rotation_loop_check import RotationLoopCheck

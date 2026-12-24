@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
 
-from ..state import ModelState
+from ..model import ModelState
 
 
 class NextViewSelector(ABC):
