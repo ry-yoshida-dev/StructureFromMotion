@@ -7,7 +7,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-17T11:04:18.231004Z"
+exclude-newer = "2026-12-17T13:14:26.575118Z"
 exclude-newer-span = "P7D"
 
 [[package]]
@@ -107,7 +107,7 @@ wheels = [
 [[package]]
 name = "bundle-adjustment"
 version = "0.1.0"
-source = { git = "https://github.com/ry-yoshida-dev/BundleAdjustment.git#b6e811c18e03f02451b22e545611ab216c818dce" }
+source = { git = "https://github.com/ry-yoshida-dev/BundleAdjustment.git#890d6ecc120d35dc2f56a2331b9c2c21a50f5c9e" }
 dependencies = [
     { name = "array-type" },
     { name = "camera-parameter" },
@@ -275,7 +275,7 @@ wheels = [
 [[package]]
 name = "multi-view-geometry"
 version = "0.1.0"
-source = { git = "https://github.com/ry-yoshida-dev/MultiViewGeometry.git#3b2e02fc53b43e2c9c97f2f24ff73c50bd410b99" }
+source = { git = "https://github.com/ry-yoshida-dev/MultiViewGeometry.git#e6556bf57567b47adb636f2001b17a82aa3d9d92" }
 dependencies = [
     { name = "array-type" },
     { name = "numpy" },
@@ -525,7 +525,7 @@ wheels = [
 [[package]]
 name = "sample-consensus"
 version = "0.1.0"
-source = { git = "https://github.com/ry-yoshida-dev/SampleConsensus.git#2c1cb3d4df08dc590739854c6584188257136d9a" }
+source = { git = "https://github.com/ry-yoshida-dev/SampleConsensus.git#e68100a637c973e26fe18e0e5b9e7db57d2256fe" }
 dependencies = [
     { name = "array-sampling", extra = ["numpy"] },
     { name = "array-type" },

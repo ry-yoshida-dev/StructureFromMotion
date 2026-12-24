@@ -28,10 +28,9 @@ class ConsensusParameters:
     """
     Settings of the sample consensus runs of one stage.
 
-    A runner is built once per threshold and reused for every run of the stage,
-    so its evaluator is prepared once. Each run starts its random generator from
-    the same seed, so its result depends on its data only, not on the order of
-    the runs.
+    Runners cost microseconds to build, so each run gets its own. Each run
+    starts its random generator from the same seed, so its result depends on its
+    data only, not on the order of the runs.
 
     Parameters
     ----------
@@ -82,6 +81,7 @@ class ConsensusParameters:
         solver: Solver[DataT, ModelT],
         residual_calculator: ResidualCalculator,
         threshold: float,
+        max_iterations: int | None = None,
     ) -> SACRunner[DataT, ModelT]:
         """
         Build a runner for one inlier threshold.
@@ -94,6 +94,9 @@ class ConsensusParameters:
             Residuals matching the solver.
         threshold : float
             Largest residual of an inlier.
+        max_iterations : int, optional
+            Most samples drawn, when fewer than :attr:`max_iterations` suffice for
+            the question the run answers.
         """
         sampler: Sampler = (
             ProsacSampler() if self.sampling.is_ranked else UniformSampler()
@@ -106,7 +109,11 @@ class ConsensusParameters:
             local_optimizer=self.local_optimizer,
             final_optimizer=self.final_optimizer,
             termination=TerminationCriterion(
-                confidence=self.confidence, max_iterations=self.max_iterations
+                confidence=self.confidence,
+                max_iterations=min(
+                    self.max_iterations,
+                    self.max_iterations if max_iterations is None else max_iterations,
+                ),
             ),
             seed=self.seed,
         )

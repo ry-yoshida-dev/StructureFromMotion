@@ -32,29 +32,21 @@ class ImageRegistrar:
     """
 
     parameters: RegistrationParameters = field(default_factory=RegistrationParameters)
-    _runners: dict[float, SACRunner[PointRays, Pose]] = field(
-        init=False, repr=False, compare=False, default_factory=dict
-    )
 
     def runner(self, threshold: float) -> SACRunner[PointRays, Pose]:
         """
         Return the sample consensus runner of the absolute pose for a threshold.
-
-        Runners are cached per threshold, which depends only on the intrinsic, so
-        each evaluator is prepared once.
 
         Parameters
         ----------
         threshold : float
             Largest angle in radians between an inlier's ray and its point.
         """
-        if threshold not in self._runners:
-            self._runners[threshold] = self.parameters.consensus.runner(
-                P3PSolver(method=self.parameters.method),
-                ReprojectionAngleResidualCalculator(),
-                threshold,
-            )
-        return self._runners[threshold]
+        return self.parameters.consensus.runner(
+            P3PSolver(method=self.parameters.method),
+            ReprojectionAngleResidualCalculator(),
+            threshold,
+        )
 
     def register(self, state: ModelState, image: int) -> bool:
         """
@@ -81,9 +73,12 @@ class ImageRegistrar:
         tracks = tracks[order]
         resolution = cast(list[float], state.image_resolutions.tolist())[image]
         runner = self.runner(parameters.max_error_pixels * resolution)
-        result = runner.run(PointRays(state.rays[observations], state.points[tracks]))
+        result = runner.try_run(
+            PointRays(state.rays[observations], state.points[tracks])
+        )
         if (
-            result.inlier_count < parameters.minimum_inlier_count
+            result is None
+            or result.inlier_count < parameters.minimum_inlier_count
             or result.inlier_count < parameters.minimum_inlier_ratio * len(observations)
         ):
             state.record_failure(image)

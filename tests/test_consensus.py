@@ -52,6 +52,18 @@ def test_runner_uses_sampling(sampling: ConsensusSampling, sampler_type: type) -
     assert sampling.is_ranked is (sampling is ConsensusSampling.PROSAC)
 
 
+def test_runner_caps_iterations() -> None:
+    parameters = ConsensusParameters(max_iterations=50)
+    solver = FivePointRelativePoseSolver()
+    residuals = EpipolarResidualCalculator()
+    assert (
+        parameters.runner(solver, residuals, 0.01, 20).termination.max_iterations == 20
+    )
+    assert (
+        parameters.runner(solver, residuals, 0.01, 80).termination.max_iterations == 50
+    )
+
+
 def test_parameters_validate() -> None:
     with pytest.raises(ValueError, match="confidence"):
         _ = ConsensusParameters(confidence=1.0)
