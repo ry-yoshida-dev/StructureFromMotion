@@ -7,15 +7,15 @@ from multi_view_geometry import (
     EpipolarDistance,
     HomographyDecompositionMethod,
     HomographyDistance,
+    HomographySolver,
     TriangulationMethod,
 )
 from sample_consensus import IterativeRefitLocalOptimizer
 
 from ..consensus import ConsensusParameters
+from ..parallel import ParallelExecutor
 from .planar_ambiguity_resolver import PlanarAmbiguityResolver
 from .relative_pose_method import RelativePoseMethod
-
-_HOMOGRAPHY_SAMPLE_SIZE = 4
 
 
 def _consensus() -> ConsensusParameters:
@@ -52,11 +52,12 @@ class TwoViewParameters:
     decomposition_method : HomographyDecompositionMethod, default FAUGERAS
         Decomposition of the homography of a planar pair into poses.
     max_error_pixels : float, default 4.0
-        Largest error of an inlier of either model, as in COLMAP.
+        Largest error of an inlier of either model, COLMAP's ``max_error``.
     minimum_inlier_count : int, default 15
-        Fewest inliers of a verified pair, as in COLMAP.
+        Fewest inliers of a verified pair, COLMAP's ``min_num_inliers``.
     minimum_inlier_ratio : float, default 0.25
-        Smallest fraction of the matches that must be inliers, as in COLMAP.
+        Smallest fraction of the matches that must be inliers, COLMAP's
+        ``min_inlier_ratio``.
     planar_inlier_ratio : float, default 0.8
         Ratio of homography to essential inliers above which the pair is planar or
         panoramic, COLMAP's ``max_H_inlier_ratio``.
@@ -71,8 +72,9 @@ class TwoViewParameters:
         Triangulation of the inliers to measure their angles.
     consensus : ConsensusParameters, optional
         Sample consensus settings of the essential matrix; defaults to three
-        iterative re-fits as the local and final optimizers (see the README for
-        the comparison with LO+).
+        iterative re-fits as the local and final optimizers. On synthetic scenes
+        they give the inliers of LO+ within 1 % and the pair rotations within
+        0.001 degrees, in about half the time.
     homography_consensus : ConsensusParameters, optional
         Sample consensus settings of the homography; defaults to one iterative
         re-fit as the local and final optimizers. The homography decides the
@@ -82,6 +84,9 @@ class TwoViewParameters:
         take a quarter of the time of two-view estimation.
     ambiguity_resolver : PlanarAmbiguityResolver, optional
         Choice between the two poses of planar pairs by the loops of the view graph.
+    execution : ParallelExecutor, optional
+        Where the pairs are verified; serially by default (see
+        :class:`ParallelExecutor`). Every backend gives identical results.
 
     Raises
     ------
@@ -109,6 +114,7 @@ class TwoViewParameters:
     ambiguity_resolver: PlanarAmbiguityResolver = field(
         default_factory=PlanarAmbiguityResolver
     )
+    execution: ParallelExecutor = field(default_factory=ParallelExecutor)
 
     def __post_init__(self) -> None:
         """Validate the settings."""
@@ -121,7 +127,7 @@ class TwoViewParameters:
                 raise ValueError(
                     f"Invalid {name}: must be positive and finite, got {value}."
                 )
-        sample_size = max(self.method.sample_size, _HOMOGRAPHY_SAMPLE_SIZE)
+        sample_size = max(self.method.sample_size, HomographySolver().sample_size)
         if self.minimum_inlier_count < sample_size:
             raise ValueError(
                 f"Invalid minimum inlier count: must be at least {sample_size}, got {self.minimum_inlier_count}."

@@ -12,6 +12,8 @@ from structure_from_motion import ImageFeatures, MatchedImages
 
 from .camera_layout import CameraLayout
 from .lens import Lens
+from .match_scoring import MatchScoring
+from .outlier_structure import OutlierStructure
 from .point_layout import PointLayout
 from .synthetic_scene import SyntheticScene
 
@@ -39,6 +41,10 @@ class SceneGenerator:
         Standard deviation of the keypoint noise in pixels.
     outlier_ratio : float
         Fraction of the putative matches of a pair that are wrong.
+    outlier_structure : OutlierStructure
+        How the wrong matches are made.
+    match_scoring : MatchScoring
+        What the scores of the matches tell.
     component_count : int
         Number of components that share no matches.
     neighbor_count : int
@@ -56,6 +62,8 @@ class SceneGenerator:
     lens: Lens = Lens.PINHOLE
     noise_pixels: float = 0.5
     outlier_ratio: float = 0.2
+    outlier_structure: OutlierStructure = OutlierStructure.UNIFORM
+    match_scoring: MatchScoring = MatchScoring.INFORMATIVE
     component_count: int = 1
     neighbor_count: int = 4
     distractor_ratio: float = 0.1
@@ -233,22 +241,68 @@ class SceneGenerator:
             outlier_count = int(
                 round(self.outlier_ratio / (1.0 - self.outlier_ratio) * len(matches))
             )
-            wrong = np.stack(
-                [
-                    generator.integers(0, len(first_owners), outlier_count),
-                    generator.integers(0, len(second_owners), outlier_count),
-                ],
-                axis=1,
+            wrong = self._wrong_matches(
+                first_owners, second_owners, outlier_count, generator
             )
             all_matches = np.concatenate([matches, wrong])
-            scores = np.concatenate(
-                [
-                    generator.uniform(0.3, 1.0, len(matches)),
-                    generator.uniform(0.0, 0.7, outlier_count),
-                ]
-            )
+            scores = self._scores(len(matches), len(wrong), generator)
             order = generator.permutation(len(all_matches))
             pairs.append(
-                ImagePair(first, second, all_matches[order], None, scores[order])
+                ImagePair(
+                    first,
+                    second,
+                    all_matches[order],
+                    None,
+                    None if scores is None else scores[order],
+                )
             )
         return pairs
+
+    def _wrong_matches(
+        self,
+        first_owners: IntegerArray,
+        second_owners: IntegerArray,
+        count: int,
+        generator: np.random.Generator,
+    ) -> IntegerArray:
+        # Wrong matches with shape (W, 2), W at most ``count``.
+        match self.outlier_structure:
+            case OutlierStructure.UNIFORM:
+                return np.stack(
+                    [
+                        generator.integers(0, len(first_owners), count),
+                        generator.integers(0, len(second_owners), count),
+                    ],
+                    axis=1,
+                )
+            case OutlierStructure.REPETITIVE:
+                # The twin of point p is p ^ 1, the same for every pair.
+                twins = np.where(first_owners >= 0, first_owners ^ 1, -2)
+                second_positions = np.full(
+                    int(np.max(second_owners, initial=0)) + 2, -1, dtype=np.int64
+                )
+                is_owned = second_owners >= 0
+                second_positions[second_owners[is_owned]] = np.flatnonzero(is_owned)
+                is_paired = (twins >= 0) & (twins < len(second_positions))
+                firsts = np.flatnonzero(is_paired)
+                seconds = second_positions[twins[firsts]]
+                firsts, seconds = firsts[seconds >= 0], seconds[seconds >= 0]
+                chosen = generator.permutation(len(firsts))[:count]
+                return np.stack([firsts[chosen], seconds[chosen]], axis=1)
+
+    def _scores(
+        self, correct_count: int, wrong_count: int, generator: np.random.Generator
+    ) -> Float64Array | None:
+        # Scores of the correct matches followed by the wrong ones.
+        match self.match_scoring:
+            case MatchScoring.INFORMATIVE:
+                return np.concatenate(
+                    [
+                        generator.uniform(0.3, 1.0, correct_count),
+                        generator.uniform(0.0, 0.7, wrong_count),
+                    ]
+                )
+            case MatchScoring.UNINFORMATIVE:
+                return generator.uniform(0.0, 1.0, correct_count + wrong_count)
+            case MatchScoring.ABSENT:
+                return None

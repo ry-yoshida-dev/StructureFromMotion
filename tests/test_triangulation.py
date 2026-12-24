@@ -90,9 +90,50 @@ def test_continue_and_complete(
     assert continued > 50
     assert int(np.count_nonzero(state.is_used)) == before + continued
     assert triangulator.complete_tracks(state) == 0
-    created = triangulator.triangulate_image(state, 3)
-    assert created >= 0
-    assert triangulator.retriangulate(state) >= 0
+    # Image 6 shares with image 2 tracks that no other registered image sees.
+    state.register(
+        6,
+        cast(Float64Array, scene.rotations[6]),
+        cast(Float64Array, scene.translations[6]),
+    )
+    used = int(np.count_nonzero(state.is_used))
+    points = state.point_count
+    created = triangulator.triangulate_image(state, 6)
+    assert created > 0
+    assert int(np.count_nonzero(state.is_used)) == used + created
+    assert state.point_count > points
+
+
+def test_retriangulation_targets_under_reconstructed_pairs(
+    scene: SyntheticScene, graph: CorrespondenceGraph
+) -> None:
+    state = true_state(scene, graph, [0, 1, 2])
+    triangulator = TrackTriangulator()
+    _ = triangulator.create_points(
+        state, np.arange(graph.observations.track_count), 4.0
+    )
+    pairs = graph.view_graph.pairs
+    registered = [
+        index
+        for index, pair in enumerate(pairs)
+        if pair.first_image in {0, 1, 2} and pair.second_image in {0, 1, 2}
+    ]
+    # A well reconstructed model has no under-reconstructed pair.
+    assert triangulator.retriangulate(state) == 0
+    trials = state.retriangulation_trials
+    assert int(np.sum(trials)) == 0
+    # Removing most points leaves the pairs under-reconstructed.
+    tracks = np.flatnonzero(state.is_triangulated)
+    state.remove_points(tracks[: int(0.9 * len(tracks))])
+    used = int(np.count_nonzero(state.is_used))
+    restored = triangulator.retriangulate(state)
+    assert restored > 0
+    assert int(np.count_nonzero(state.is_used)) == used + restored
+    trial_list = cast(list[int], trials.tolist())
+    assert all(trial_list[index] == 1 for index in registered)
+    # Each pair is re-triangulated at most once.
+    state.remove_points(np.flatnonzero(state.is_triangulated))
+    assert triangulator.retriangulate(state) == 0
 
 
 def test_parameters_validate() -> None:

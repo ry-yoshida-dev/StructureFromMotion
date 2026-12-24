@@ -28,9 +28,9 @@ class ConsensusParameters:
     """
     Settings of the sample consensus runs of one stage.
 
-    Runners cost microseconds to build, so each run gets its own. Each run
-    starts its random generator from the same seed, so its result depends on its
-    data only, not on the order of the runs.
+    Runners cost microseconds to build, so each run gets its own. Each run of a
+    stage starts its random generator from the same seed, so its result depends
+    on its data only, not on the order of the runs.
 
     Parameters
     ----------
@@ -40,16 +40,13 @@ class ConsensusParameters:
         How minimal samples are drawn. For PROSAC, the caller orders the rows
         from the most to the least reliable.
     confidence : float, default 0.9999
-        Probability of having drawn an all-inlier sample before stopping, as in
-        COLMAP.
+        Probability of having drawn an all-inlier sample before stopping.
     max_iterations : int, default 10000
         Most minimal samples per run.
     local_optimizer : LocalOptimizer, optional
         Polishing of every new best model; defaults to LO+.
     final_optimizer : LocalOptimizer, optional
         Polishing of the winning model; defaults to ten iterative re-fits.
-    seed : int, default 0
-        Seed of every run.
 
     Raises
     ------
@@ -63,7 +60,6 @@ class ConsensusParameters:
     max_iterations: int = 10_000
     local_optimizer: LocalOptimizer = field(default_factory=LoPlusLocalOptimizer)
     final_optimizer: LocalOptimizer = field(default_factory=_final_optimizer)
-    seed: int = 0
 
     def __post_init__(self) -> None:
         """Validate the settings."""
@@ -81,6 +77,7 @@ class ConsensusParameters:
         solver: Solver[DataT, ModelT],
         residual_calculator: ResidualCalculator,
         threshold: float,
+        seed: int,
         max_iterations: int | None = None,
     ) -> SACRunner[DataT, ModelT]:
         """
@@ -94,6 +91,9 @@ class ConsensusParameters:
             Residuals matching the solver.
         threshold : float
             Largest residual of an inlier.
+        seed : int
+            Seed of the random generator; the pipeline passes its one seed to every
+            stage.
         max_iterations : int, optional
             Most samples drawn, when fewer than :attr:`max_iterations` suffice for
             the question the run answers.
@@ -115,5 +115,5 @@ class ConsensusParameters:
                     self.max_iterations if max_iterations is None else max_iterations,
                 ),
             ),
-            seed=self.seed,
+            seed=seed,
         )

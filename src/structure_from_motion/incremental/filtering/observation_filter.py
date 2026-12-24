@@ -37,12 +37,11 @@ class ObservationFilter:
             Number of observations that stopped being used.
         """
         table = state.graph.observations
-        is_checked = state.is_used.copy()
-        if tracks is not None:
-            is_track_checked = np.zeros(table.track_count, dtype=np.bool_)
-            is_track_checked[tracks] = True
-            is_checked &= is_track_checked[table.track_indices]
-        checked = np.flatnonzero(is_checked)
+        if tracks is None:
+            checked = np.flatnonzero(state.is_used)
+        else:
+            candidates = table.of_tracks(np.unique(tracks))
+            checked = candidates[state.is_used[candidates]]
         before = len(checked)
         errors = ReprojectionErrors.of_used(state, checked)
         state.discard(checked[~(errors <= self.parameters.max_error_pixels)])

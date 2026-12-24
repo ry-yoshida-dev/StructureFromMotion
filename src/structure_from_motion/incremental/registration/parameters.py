@@ -11,7 +11,11 @@ from ...consensus import ConsensusParameters
 @dataclass(frozen=True)
 class RegistrationParameters:
     """
-    Settings of the absolute pose of new images, with COLMAP's defaults.
+    Settings of the absolute pose of new images.
+
+    The threshold, counts, and ratio default to COLMAP's ``abs_pose_max_error``,
+    ``abs_pose_min_num_inliers``, ``abs_pose_min_inlier_ratio``, and
+    ``max_reg_trials``.
 
     Parameters
     ----------

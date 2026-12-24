@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from array_type import BoolArray, IndexArray, IntegerArray
+from array_type import BoolArray, Float64Array, IndexArray, IntegerArray
 from multi_view_geometry import RayTriangulator, ViewRays
 
 from ..model import ModelState, ReprojectionErrors
@@ -66,17 +66,64 @@ class TrackTriangulator:
 
     def retriangulate(self, state: ModelState) -> int:
         """
-        Triangulate again every track without a point, with relaxed thresholds.
+        Triangulate again the tracks of image pairs that are under-reconstructed.
+
+        As COLMAP does, a pair of registered images is under-reconstructed when
+        fewer than the minimum ratio of its matches join one point in both
+        images; each such pair is tried a limited number of times per model, and
+        the untriangulated tracks of its matches are created with the relaxed
+        threshold and the triangulated ones continued.
 
         Returns
         -------
         int
             Number of observations that became used.
         """
-        tracks = np.flatnonzero(~state.is_triangulated)
-        return self.create_points(
-            state, tracks, self.parameters.retriangulation_max_error_pixels
+        parameters = self.parameters
+        table = state.graph.observations
+        view_graph = state.graph.view_graph
+        offsets = state.graph.keypoints.offsets
+        image_pairs = view_graph.image_pairs
+        is_candidate = (
+            state.is_registered[image_pairs[:, 0]]
+            & state.is_registered[image_pairs[:, 1]]
+            & (
+                state.retriangulation_trials
+                < parameters.retriangulation_max_trial_count
+            )
         )
+        tracks: list[IntegerArray] = []
+        tried: list[int] = []
+        for index in np.flatnonzero(is_candidate).tolist():
+            pair = view_graph.pairs[index]
+            first = table.row_observations[
+                offsets[pair.first_image] + pair.matches[:, 0]
+            ]
+            second = table.row_observations[
+                offsets[pair.second_image] + pair.matches[:, 1]
+            ]
+            is_tracked = np.greater_equal(first, 0) & np.greater_equal(second, 0)
+            first, second = first[is_tracked], second[is_tracked]
+            is_joined = (
+                state.is_used[first]
+                & state.is_used[second]
+                & np.equal(table.track_indices[first], table.track_indices[second])
+            )
+            if np.count_nonzero(
+                is_joined
+            ) >= parameters.retriangulation_minimum_ratio * max(pair.match_count, 1):
+                continue
+            tried.append(index)
+            tracks.append(table.track_indices[first])
+            tracks.append(table.track_indices[second])
+        if not tried:
+            return 0
+        state.record_retriangulation(np.array(tried, dtype=np.int64))
+        candidates = np.unique(np.concatenate(tracks))
+        created = self.create_points(
+            state, candidates, parameters.retriangulation_max_error_pixels
+        )
+        return created + self.continue_tracks(state, table.of_tracks(candidates))
 
     def continue_tracks(self, state: ModelState, observations: IndexArray) -> int:
         """
@@ -120,14 +167,12 @@ class TrackTriangulator:
             Number of observations that became used.
         """
         table = state.graph.observations
-        is_track_candidate = np.zeros(table.track_count, dtype=np.bool_)
-        is_track_candidate[tracks] = True
-        is_track_candidate &= ~state.is_triangulated
-        candidates = np.flatnonzero(
-            is_track_candidate[table.track_indices]
-            & state.is_registered[table.image_indices]
-            & state.is_ray_valid
-        )
+        tracks = np.unique(tracks)
+        candidates = table.of_tracks(tracks[~state.is_triangulated[tracks]])
+        candidates = candidates[
+            state.is_registered[table.image_indices[candidates]]
+            & state.is_ray_valid[candidates]
+        ]
         candidates = self._in_groups_of_two(candidates, table.track_indices)
         used = 0
         triangulator = self.triangulator
@@ -161,10 +206,10 @@ class TrackTriangulator:
             if round_index == self.parameters.trimming_rounds:
                 break
             is_trimmed = ~is_accepted & ~is_complete
-            keeps_inliers = is_trimmed & np.greater_equal(inlier_counts, 2)
-            drops_worst = is_trimmed & ~keeps_inliers & np.greater_equal(sizes, 3)
-            is_kept = (keeps_inliers[local] & is_inlier) | (
-                drops_worst[local] & ~self._worst_of_groups(local, errors)
+            is_inlier_kept = is_trimmed & np.greater_equal(inlier_counts, 2)
+            is_worst_dropped = is_trimmed & ~is_inlier_kept & np.greater_equal(sizes, 3)
+            is_kept = (is_inlier_kept[local] & is_inlier) | (
+                is_worst_dropped[local] & ~self._worst_of_groups(local, errors)
             )
             candidates = self._in_groups_of_two(
                 candidates[is_kept], table.track_indices
@@ -181,7 +226,7 @@ class TrackTriangulator:
         return observations[counts[inverse] >= 2]
 
     @staticmethod
-    def _worst_of_groups(groups: IntegerArray, errors: np.ndarray) -> BoolArray:
+    def _worst_of_groups(groups: IntegerArray, errors: Float64Array) -> BoolArray:
         # Mark the observation with the largest error of each group.
         order = np.lexsort((-errors, groups))
         sorted_groups = groups[order]

@@ -26,6 +26,10 @@ class AdjustmentParameters:
     local_adjuster : BundleAdjuster, optional
         Adjuster of local bundle adjustment; defaults to a soft L1 loss of one
         standard deviation and 25 iterations.
+    is_local_loss_robust_once : bool, default True
+        Whether only the first local round uses the loss of the local adjuster,
+        later rounds least squares, as COLMAP does: once filtering has removed
+        the outliers, least squares converges faster.
     global_adjuster : BundleAdjuster, optional
         Adjuster of global bundle adjustment; defaults to least squares and 50
         iterations. Choose ``LinearSolver.ITERATIVE_SCHUR`` for thousands of
@@ -37,8 +41,11 @@ class AdjustmentParameters:
         Most rounds of local adjustment and filtering after a registration.
     global_refinement_count : int, default 5
         Most rounds of global adjustment and filtering.
-    refinement_change_ratio : float, default 0.0005
-        Fraction of the adjusted observations that filtering must change for
+    local_refinement_change_ratio : float, default 0.001
+        Fraction of the adjusted observations that a local round must change
+        for another round.
+    global_refinement_change_ratio : float, default 0.0005
+        Fraction of the used observations that a global round must change for
         another round.
     global_image_ratio : float, default 1.1
         Growth of the registered images since the last global adjustment that
@@ -60,11 +67,13 @@ class AdjustmentParameters:
     """
 
     local_adjuster: BundleAdjuster = field(default_factory=_local_adjuster)
+    is_local_loss_robust_once: bool = True
     global_adjuster: BundleAdjuster = field(default_factory=_global_adjuster)
     local_image_count: int = 6
     local_refinement_count: int = 2
     global_refinement_count: int = 5
-    refinement_change_ratio: float = 0.0005
+    local_refinement_change_ratio: float = 0.001
+    global_refinement_change_ratio: float = 0.0005
     global_image_ratio: float = 1.1
     global_point_ratio: float = 1.1
     global_image_frequency: int = 500
@@ -88,13 +97,14 @@ class AdjustmentParameters:
         ):
             if count < 1:
                 raise ValueError(f"Invalid {name}: must be positive, got {count}.")
-        if not (
-            math.isfinite(self.refinement_change_ratio)
-            and self.refinement_change_ratio >= 0.0
+        for name, ratio in (
+            ("local refinement change ratio", self.local_refinement_change_ratio),
+            ("global refinement change ratio", self.global_refinement_change_ratio),
         ):
-            raise ValueError(
-                f"Invalid refinement change ratio: must be non-negative and finite, got {self.refinement_change_ratio}."
-            )
+            if not (math.isfinite(ratio) and ratio >= 0.0):
+                raise ValueError(
+                    f"Invalid {name}: must be non-negative and finite, got {ratio}."
+                )
         for name, ratio in (
             ("global image ratio", self.global_image_ratio),
             ("global point ratio", self.global_point_ratio),

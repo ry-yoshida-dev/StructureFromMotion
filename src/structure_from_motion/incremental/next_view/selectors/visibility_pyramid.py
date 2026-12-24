@@ -4,12 +4,14 @@ from dataclasses import dataclass
 from typing import cast, override
 
 import numpy as np
-from array_type import BoolArray, Float64Array, IntegerArray
+from array_type import Float64Array, IntegerArray
 
 from ...model import ModelState
 from ..selector import NextViewSelector
 
 _MAX_LEVEL_COUNT = 16
+# Finest cells per visible observation up to which dense occupancy grids are used.
+_DENSE_CELLS_PER_KEY = 16
 
 
 @dataclass(frozen=True)
@@ -21,13 +23,15 @@ class VisibilityPyramidNextViewSelector(NextViewSelector):
     ``level_count`` divides the image into ``2^(l+1) x 2^(l+1)`` cells, and each
     occupied cell adds the number of cells of its level to the score, so the
     score grows with both the number and the spread of the points. All candidates
-    are scored at once: the cells are numbered in Morton order, so each coarser
-    level is a reshape of the occupancy of the finer one.
+    are scored at once with the cells numbered in Morton order, so that a coarser
+    cell is a finer one shifted by two bits: dense occupancy grids when the cells
+    are few for the observations, as for the usual level counts, and one sort of
+    the occupied cells otherwise, so that memory never grows with ``4^L``.
 
     Parameters
     ----------
     level_count : int, default 6
-        Number of pyramid levels, as in COLMAP.
+        Number of pyramid levels, the number COLMAP uses.
 
     Raises
     ------
@@ -45,17 +49,17 @@ class VisibilityPyramidNextViewSelector(NextViewSelector):
             )
 
     @override
-    def scores(
-        self, state: ModelState, images: IntegerArray, is_visible: BoolArray
-    ) -> Float64Array:
+    def scores(self, state: ModelState, images: IntegerArray) -> Float64Array:
         """Return the pyramid score of each image."""
         graph = state.graph
         table = graph.observations
+        observations = table.of_images(images)
+        observations = observations[
+            state.is_triangulated[table.track_indices[observations]]
+            & state.is_ray_valid[observations]
+        ]
         positions = np.full(graph.image_count, -1, dtype=np.int64)
         positions[images] = np.arange(len(images))
-        observations = np.flatnonzero(
-            is_visible & (positions[table.image_indices] >= 0)
-        )
         observation_images = table.image_indices[observations]
         intrinsic_indices = graph.keypoints.image_intrinsics[observation_images]
         sizes = np.array(
@@ -73,16 +77,40 @@ class VisibilityPyramidNextViewSelector(NextViewSelector):
             - corners[intrinsic_indices, np.newaxis]
         ) / sizes[intrinsic_indices]
         cells = np.clip(np.floor(normalized * side), 0, side - 1).astype(np.int64)
-        cell_count = side * side
-        keys = positions[observation_images] * cell_count + self._morton(cells)
-        flat_occupancy = np.zeros(len(images) * cell_count, dtype=np.bool_)
-        flat_occupancy[keys] = True
-        occupancy: BoolArray = flat_occupancy.reshape(len(images), cell_count)
-        scores = np.zeros(len(images))
+        keys = (positions[observation_images] << (2 * self.level_count)) | (
+            self._morton(cells)
+        )
+        if len(images) << (2 * self.level_count) <= _DENSE_CELLS_PER_KEY * len(keys):
+            return self._dense_scores(keys, len(images))
+        return self._sparse_scores(keys, len(images))
+
+    def _dense_scores(self, keys: IntegerArray, image_count: int) -> Float64Array:
+        # Occupancy grids of every image, each coarser level a reshape of the
+        # finer one: linear in the cells, which are few for the usual levels.
+        occupancy = np.zeros(image_count << (2 * self.level_count), dtype=np.bool_)
+        occupancy[keys] = True
+        grid = occupancy.reshape(image_count, -1)
+        scores = np.zeros(image_count)
         for level in reversed(range(self.level_count)):
-            occupied = cast(IntegerArray, np.count_nonzero(occupancy, axis=1))
+            occupied = cast(IntegerArray, np.count_nonzero(grid, axis=1))
             scores += occupied * float(1 << (2 * level + 2))
-            occupancy = occupancy.reshape(len(images), -1, 4).any(axis=-1)
+            grid = np.any(grid.reshape(image_count, -1, 4), axis=-1)
+        return scores
+
+    def _sparse_scores(self, keys: IntegerArray, image_count: int) -> Float64Array:
+        # One sort orders the cells of every level at once: the key of a cell at
+        # a coarser level is its finer key shifted by two bits, so the occupied
+        # cells of a level are the runs of equal shifted keys. Memory grows with
+        # the observations, not with the 4^L cells of the finest level.
+        keys = np.sort(keys)
+        key_images = keys >> (2 * self.level_count)
+        is_first = np.ones(len(keys), dtype=np.bool_)
+        scores = np.zeros(image_count)
+        for level in reversed(range(self.level_count)):
+            shifted = keys >> (2 * (self.level_count - 1 - level))
+            is_first[1:] = np.not_equal(shifted[1:], shifted[:-1])
+            occupied = np.bincount(key_images[is_first], minlength=image_count)
+            scores += occupied * float(1 << (2 * level + 2))
         return scores
 
     def _morton(self, cells: IntegerArray) -> IntegerArray:

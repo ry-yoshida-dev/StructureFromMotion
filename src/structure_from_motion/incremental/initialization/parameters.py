@@ -14,7 +14,11 @@ from .initial_pair_selectors import (
 @dataclass(frozen=True)
 class InitializationParameters:
     """
-    Settings of the start of a model from an image pair, with COLMAP's defaults.
+    Settings of the start of a model from an image pair.
+
+    The point count, angle, forward motion, and image trial count default to
+    COLMAP's ``init_min_num_inliers``, ``init_min_tri_angle``,
+    ``init_max_forward_motion``, and ``init_max_reg_trials``.
 
     Parameters
     ----------
@@ -26,12 +30,21 @@ class InitializationParameters:
         Smallest median triangulation angle of those points.
     relaxation_count : int, default 2
         Times both minimums are halved when no pair starts the first model.
+    max_forward_motion : float, default 0.95
+        Largest component of the unit translation of a pair along the viewing
+        direction of its first image; pairs moving more straight forward
+        triangulate poorly and are skipped. Unlike COLMAP, which never lifts this
+        check, the last relaxation lifts it, so that a purely forward-moving
+        sequence still starts a model.
     max_trial_count : int, default 50
-        Most candidate pairs tried for one model.
+        Most candidates tried for one model, a bound COLMAP does not have: each
+        trial triangulates and adjusts the pair.
+    max_image_trial_count : int, default 2
+        Most trials an image takes part in during one pass over the images.
     max_rotation_loop_error : float, default radians(2)
-        Largest median rotation error of the triangles a candidate pair closes
-        in the view graph; pairs above it hold a wrong pose, such as the twisted
-        solution of a planar scene, and are skipped.
+        Largest median rotation error of the triangles that a resolved planar
+        pair closes in the view graph, doubled with each relaxation (see
+        :class:`RotationLoopCheck`); not in COLMAP.
 
     Raises
     ------
@@ -43,7 +56,9 @@ class InitializationParameters:
     minimum_point_count: int = 100
     minimum_triangulation_angle: float = math.radians(16.0)
     relaxation_count: int = 2
+    max_forward_motion: float = 0.95
     max_trial_count: int = 50
+    max_image_trial_count: int = 2
     max_rotation_loop_error: float = math.radians(2.0)
 
     def __post_init__(self) -> None:
@@ -70,10 +85,16 @@ class InitializationParameters:
             raise ValueError(
                 f"Invalid max rotation loop error: must be positive and finite, got {self.max_rotation_loop_error}."
             )
-        if self.max_trial_count < 1:
+        if not 0.0 < self.max_forward_motion <= 1.0:
             raise ValueError(
-                f"Invalid max trial count: must be positive, got {self.max_trial_count}."
+                f"Invalid max forward motion: must lie in (0, 1], got {self.max_forward_motion}."
             )
+        for name, count in (
+            ("max trial count", self.max_trial_count),
+            ("max image trial count", self.max_image_trial_count),
+        ):
+            if count < 1:
+                raise ValueError(f"Invalid {name}: must be positive, got {count}.")
 
     def build_selector(self) -> InitialPairSelector:
         """Return the selector of the configured method."""
@@ -89,10 +110,15 @@ class InitializationParameters:
         """
         Return the minimum point count and angle after ``level`` relaxations.
 
-        Each relaxation halves both, as COLMAP does.
+        Each relaxation halves both; COLMAP likewise halves these thresholds
+        when no initial pair starts a model.
         """
         factor = 1 << level
         return (
             max(1, self.minimum_point_count // factor),
             self.minimum_triangulation_angle / factor,
         )
+
+    def is_forward_motion_limited(self, level: int) -> bool:
+        """Return whether the forward motion is limited after ``level`` relaxations."""
+        return level == 0 or level < self.relaxation_count

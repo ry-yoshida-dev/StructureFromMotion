@@ -6,7 +6,7 @@ from typing import override
 from ..mapper import Mapper
 from ..mapper_parameters import MapperParameters
 from .adjustment import AdjustmentParameters, ModelAdjuster
-from .filtering import FilterParameters, ObservationFilter
+from .filtering import FilterParameters, ImageFilter, ObservationFilter
 from .initialization import InitializationParameters, ModelInitializer
 from .mapper import IncrementalMapper
 from .next_view import NextViewParameters
@@ -33,15 +33,19 @@ class IncrementalMapperParameters(MapperParameters):
         Local and global bundle adjustment and their schedule.
     filtering : FilterParameters, optional
         Checks of observations and points after adjustment.
-    minimum_model_size : int, default 3
-        Fewest registered images of a kept model, as in COLMAP.
+    minimum_model_size : int, default 10
+        Fewest registered images of a kept model, COLMAP's ``min_model_size``,
+        lowered to 80 % of the images when that is fewer, but not below 2.
     max_model_count : int, default 50
-        Most models reconstructed.
+        Most models reconstructed, COLMAP's ``max_num_models``.
+    max_model_trial_count : int, default 200
+        Most models started in one pass over the images, kept or not, COLMAP's
+        ``init_num_trials``.
 
     Raises
     ------
     ValueError
-        If the minimum model size is less than 2 or the model count not positive.
+        If the minimum model size is less than 2 or a model count not positive.
     """
 
     initialization: InitializationParameters = field(
@@ -54,8 +58,9 @@ class IncrementalMapperParameters(MapperParameters):
     )
     adjustment: AdjustmentParameters = field(default_factory=AdjustmentParameters)
     filtering: FilterParameters = field(default_factory=FilterParameters)
-    minimum_model_size: int = 3
+    minimum_model_size: int = 10
     max_model_count: int = 50
+    max_model_trial_count: int = 200
 
     def __post_init__(self) -> None:
         """Validate the settings."""
@@ -63,14 +68,16 @@ class IncrementalMapperParameters(MapperParameters):
             raise ValueError(
                 f"Invalid minimum model size: must be at least 2, got {self.minimum_model_size}."
             )
-        if self.max_model_count < 1:
-            raise ValueError(
-                f"Invalid max model count: must be positive, got {self.max_model_count}."
-            )
+        for name, count in (
+            ("max model count", self.max_model_count),
+            ("max model trial count", self.max_model_trial_count),
+        ):
+            if count < 1:
+                raise ValueError(f"Invalid {name}: must be positive, got {count}.")
 
     @override
-    def build_mapper(self) -> Mapper:
-        """Return an incremental mapper with these settings."""
+    def build_mapper(self, seed: int = 0) -> Mapper:
+        """Return an incremental mapper with these settings and ``seed``."""
         triangulator = TrackTriangulator(parameters=self.triangulation)
         adjuster = ModelAdjuster(parameters=self.adjustment)
         observation_filter = ObservationFilter(parameters=self.filtering)
@@ -82,10 +89,12 @@ class IncrementalMapperParameters(MapperParameters):
                 observation_filter=observation_filter,
             ),
             next_view_selector=self.next_view.build_selector(),
-            registrar=ImageRegistrar(parameters=self.registration),
+            registrar=ImageRegistrar(parameters=self.registration, seed=seed),
             triangulator=triangulator,
             adjuster=adjuster,
             observation_filter=observation_filter,
+            image_filter=ImageFilter(parameters=self.filtering),
             minimum_model_size=self.minimum_model_size,
             max_model_count=self.max_model_count,
+            max_model_trial_count=self.max_model_trial_count,
         )

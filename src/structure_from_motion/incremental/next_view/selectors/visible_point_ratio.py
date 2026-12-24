@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import override
 
 import numpy as np
-from array_type import BoolArray, Float64Array, IntegerArray
+from array_type import Float64Array, IntegerArray
 
 from ...model import ModelState
 from ..selector import NextViewSelector
@@ -15,12 +15,9 @@ class VisiblePointRatioNextViewSelector(NextViewSelector):
     """Prefer the images whose tracked keypoints most often see points of the model."""
 
     @override
-    def scores(
-        self, state: ModelState, images: IntegerArray, is_visible: BoolArray
-    ) -> Float64Array:
+    def scores(self, state: ModelState, images: IntegerArray) -> Float64Array:
         """Return the fraction of the observations of each image that are visible."""
-        table = state.graph.observations
-        image_count = state.graph.image_count
-        visible = np.bincount(table.image_indices[is_visible], minlength=image_count)
-        totals = np.bincount(table.image_indices, minlength=image_count)
-        return visible[images] / np.maximum(totals[images], 1)
+        offsets = state.graph.observations.image_offsets
+        totals = offsets[images + 1] - offsets[images]
+        ratios: Float64Array = state.visible_counts[images] / np.maximum(totals, 1)
+        return ratios

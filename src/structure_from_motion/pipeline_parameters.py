@@ -25,6 +25,10 @@ class StructureFromMotionParameters:
         Pair filtering and track building.
     mapper : MapperParameters, optional
         The mapper and its settings; defaults to incremental mapping.
+    seed : int, default 0
+        Seed of every random choice of the pipeline: each sample consensus run
+        of every stage starts from it, so a run is reproducible from this one
+        value.
 
     Raises
     ------
@@ -38,6 +42,7 @@ class StructureFromMotionParameters:
         default_factory=CorrespondenceParameters
     )
     mapper: MapperParameters = field(default_factory=IncrementalMapperParameters)
+    seed: int = 0
 
     def __post_init__(self) -> None:
         """Validate the settings."""

@@ -4,7 +4,7 @@ from typing import cast
 
 import numpy as np
 import pytest
-from array_type import BoolArray, Float64Array
+from array_type import Float64Array
 from camera_parameter import CameraModel, PinholeCameraModel
 
 from structure_from_motion import (
@@ -22,17 +22,6 @@ from .lens import Lens
 from .synthetic_scene import SyntheticScene
 
 
-def _refined(model: CameraModel, mask: BoolArray) -> set[str]:
-    is_refined = cast(list[bool], mask.tolist())
-    return {
-        name
-        for name, is_name_refined in zip(
-            model.parameter_names(), is_refined, strict=True
-        )
-        if is_name_refined
-    }
-
-
 def _centers(rotations: Float64Array, translations: Float64Array) -> Float64Array:
     return -cast(Float64Array, np.einsum("nji,nj->ni", rotations, translations))
 
@@ -41,21 +30,43 @@ def _model(lens: Lens) -> CameraModel:
     return lens.intrinsic().camera_model
 
 
-def test_intrinsic_refinement_mask() -> None:
+def test_intrinsic_refinement_fixes_parameters() -> None:
     model = _model(Lens.RADIAL_TANGENTIAL)
-    mask = IntrinsicRefinement(refined_extra_parameters=("k1",)).mask(model)
-    assert _refined(model, mask) == {"fx", "fy", "k1"}
-    mask = IntrinsicRefinement(
+    names = set(model.parameter_names())
+    fixed = IntrinsicRefinement(refined_extra_parameters=("k1",)).fixed_parameters(
+        model
+    )
+    assert names - set(fixed) == {"fx", "fy", "k1"}
+    linear_count = len(model.LINEAR_PARAMETER_NAMES)
+    values = cast(list[float], np.asarray(model.parameters).tolist())
+    # By default, the extra parameters in use are refined, the zero ones fixed.
+    extra = {
+        name
+        for name, value in zip(
+            model.parameter_names()[linear_count:],
+            values[linear_count:],
+            strict=True,
+        )
+        if value != 0.0
+    }
+    assert {"k1", "k2"} <= extra < names
+    fixed = IntrinsicRefinement(
         is_focal_length_refined=False, is_principal_point_refined=True
-    ).mask(model)
-    assert _refined(model, mask) == {"cx", "cy"}
-    assert not IntrinsicRefinement(is_focal_length_refined=False).is_any_refined
+    ).fixed_parameters(model)
+    assert names - set(fixed) == {"cx", "cy"} | extra
+    assert (
+        names - set(IntrinsicRefinement().fixed_parameters(model))
+        == {
+            "fx",
+            "fy",
+        }
+        | extra
+    )
 
 
 def test_equal_focal_lengths_are_tied() -> None:
     model = _model(Lens.RADIAL_TANGENTIAL)
-    names = model.parameter_names()
-    tie = (names.index("fx"), names.index("fy"))
+    tie = ("fx", "fy")
     assert IntrinsicRefinement().tied_parameters(model) == (tie,)
     assert (
         IntrinsicRefinement(is_equal_focal_length_shared=False).tied_parameters(model)
@@ -70,7 +81,7 @@ def test_equal_focal_lengths_are_tied() -> None:
 
 def test_intrinsic_refinement_rejects_unknown_parameter() -> None:
     with pytest.raises(ValueError, match="refined extra parameter"):
-        _ = IntrinsicRefinement(refined_extra_parameters=("k9",)).mask(
+        _ = IntrinsicRefinement(refined_extra_parameters=("k9",)).fixed_parameters(
             _model(Lens.PINHOLE)
         )
 

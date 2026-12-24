@@ -10,8 +10,8 @@ from ..mapper import Mapper
 from ..result import ReconstructedModel
 from ..timing import MappingStage, StageTimer
 from .adjustment import AdjustmentScheduler, ModelAdjuster
-from .filtering import ObservationFilter
-from .initialization import ModelInitializer
+from .filtering import ImageFilter, ObservationFilter
+from .initialization import InitializationTrials, ModelInitializer
 from .model import ModelExport, ModelState
 from .next_view import NextViewSelector
 from .registration import ImageRegistrar
@@ -29,10 +29,14 @@ class IncrementalMapper(Mapper):
     around it, followed by filtering and completion of the adjusted tracks.
     Global bundle adjustment runs whenever the model has grown by a ratio, with
     re-triangulation of failed tracks before it and filtering and completion
-    after it, until little changes. When no image registers any more, the next
-    model starts from the remaining images, so disconnected scenes give several
-    models. ``IncrementalMapperParameters().build_mapper()`` builds the mapper
-    with COLMAP's defaults.
+    after it, until little changes, and then images whose camera turned bogus or
+    which lost their points are deregistered. When no image registers any more,
+    the finished model is filtered once more regardless of its size and kept if
+    it still has enough images; a model grown from the wrong pose of a planar
+    pair loses its images to the focal length check here, and the other pose is
+    tried. The next model starts from the remaining images, so disconnected
+    scenes give several models. ``IncrementalMapperParameters().build_mapper()``
+    builds the mapper with COLMAP's defaults.
 
     Parameters
     ----------
@@ -48,15 +52,20 @@ class IncrementalMapper(Mapper):
         Local and global bundle adjustment, with their schedule.
     observation_filter : ObservationFilter
         Checks of observations and points after adjustment.
+    image_filter : ImageFilter
+        Checks of registered images after global adjustment.
     minimum_model_size : int
-        Fewest registered images of a kept model.
+        Fewest registered images of a kept model, lowered to 80 % of the images
+        of the graph when that is fewer, but not below 2.
     max_model_count : int
         Most models reconstructed.
+    max_model_trial_count : int
+        Most models started in one pass over the images, kept or not.
 
     Raises
     ------
     ValueError
-        If the minimum model size is less than 2 or the model count not positive.
+        If the minimum model size is less than 2 or a model count not positive.
     """
 
     initializer: ModelInitializer
@@ -65,8 +74,10 @@ class IncrementalMapper(Mapper):
     triangulator: TrackTriangulator
     adjuster: ModelAdjuster
     observation_filter: ObservationFilter
+    image_filter: ImageFilter
     minimum_model_size: int
     max_model_count: int
+    max_model_trial_count: int
 
     def __post_init__(self) -> None:
         """Validate the model counts."""
@@ -74,10 +85,12 @@ class IncrementalMapper(Mapper):
             raise ValueError(
                 f"Invalid minimum model size: must be at least 2, got {self.minimum_model_size}."
             )
-        if self.max_model_count < 1:
-            raise ValueError(
-                f"Invalid max model count: must be positive, got {self.max_model_count}."
-            )
+        for name, count in (
+            ("max model count", self.max_model_count),
+            ("max model trial count", self.max_model_trial_count),
+        ):
+            if count < 1:
+                raise ValueError(f"Invalid {name}: must be positive, got {count}.")
 
     @override
     def reconstruct(
@@ -86,28 +99,44 @@ class IncrementalMapper(Mapper):
         """
         Reconstruct every model the graph supports.
 
-        When no pair starts the first model, the thresholds of the initial pair
-        are relaxed, as COLMAP does.
+        When no pass over the images keeps a model, the thresholds of the
+        initial pair are relaxed, as COLMAP does.
         """
         is_available = np.ones(graph.image_count, dtype=np.bool_)
         models: list[ReconstructedModel] = []
-        relaxation_count = self.initializer.parameters.relaxation_count
-        for relaxation in range(relaxation_count + 1):
-            tried: set[int] = set()
-            while len(models) < self.max_model_count:
+        initialization = self.initializer.parameters
+        minimum_size = self.effective_minimum_model_size(graph.image_count)
+        for relaxation in range(initialization.relaxation_count + 1):
+            trials = InitializationTrials(
+                graph.image_count, initialization.max_image_trial_count
+            )
+            for _ in range(self.max_model_trial_count):
+                if len(models) == self.max_model_count:
+                    break
                 state = ModelState(graph, is_available)
                 with timer.measure(MappingStage.INITIALIZATION):
-                    is_started = self.initializer.initialize(state, tried, relaxation)
+                    is_started = self.initializer.initialize(state, trials, relaxation)
                 if not is_started:
                     break
                 self.grow(state, timer)
-                if state.registered_count >= self.minimum_model_size:
+                with timer.measure(MappingStage.FILTERING):
+                    _ = self.image_filter.filter(state, is_final=True)
+                if state.registered_count >= minimum_size:
                     models.append(ModelExport.of(state))
                     is_available &= ~state.is_registered
             if models:
                 break
         models.sort(key=lambda model: -model.image_count)
         return models
+
+    def effective_minimum_model_size(self, image_count: int) -> int:
+        """
+        Return the fewest registered images of a kept model among ``image_count``.
+
+        It is the minimum model size, lowered to 80 % of the images when that is
+        fewer, but not below 2.
+        """
+        return max(2, min(self.minimum_model_size, int(0.8 * image_count)))
 
     def grow(self, state: ModelState, timer: StageTimer) -> None:
         """
@@ -143,6 +172,8 @@ class IncrementalMapper(Mapper):
                 # Global refinement may let the remaining images register.
                 self.refine_globally(state, timer)
                 scheduler.record_global(state)
+                if state.registered_count < 2:
+                    return
                 continue
             with timer.measure(MappingStage.TRIANGULATION):
                 _ = self.triangulator.triangulate_image(state, registered)
@@ -150,6 +181,8 @@ class IncrementalMapper(Mapper):
             if scheduler.is_global_due(state):
                 self.refine_globally(state, timer)
                 scheduler.record_global(state)
+                if state.registered_count < 2:
+                    return
         if scheduler.has_grown(state):
             self.refine_globally(state, timer)
 
@@ -157,45 +190,47 @@ class IncrementalMapper(Mapper):
         """
         Adjust the images around ``image``, then filter and complete their tracks.
 
-        Rounds repeat while they change more than the change ratio of the
-        observations.
+        Rounds repeat while they change more than the local change ratio of the
+        observations of the adjusted tracks.
         """
         parameters = self.adjuster.parameters
         table = state.graph.observations
-        for _ in range(parameters.local_refinement_count):
+        for round_index in range(parameters.local_refinement_count):
             with timer.measure(MappingStage.LOCAL_ADJUSTMENT):
-                tracks = self.adjuster.adjust_local(state, image)
+                tracks = self.adjuster.adjust_local(state, image, round_index)
             with timer.measure(MappingStage.FILTERING):
                 changed = self.observation_filter.filter(state, tracks)
-            is_adjusted = np.zeros(table.track_count, dtype=np.bool_)
-            is_adjusted[tracks] = True
-            observations = np.flatnonzero(is_adjusted[table.track_indices])
+            observations = table.of_tracks(tracks)
             with timer.measure(MappingStage.TRIANGULATION):
                 changed += self.triangulator.continue_tracks(state, observations)
-            if changed <= parameters.refinement_change_ratio * max(
+            if changed <= parameters.local_refinement_change_ratio * max(
                 len(observations), 1
             ):
                 break
 
     def refine_globally(self, state: ModelState, timer: StageTimer) -> None:
         """
-        Re-triangulate failed tracks, then adjust, filter, and complete the model.
+        Complete and re-triangulate tracks, adjust, complete, and filter the model.
 
-        Rounds repeat while they change more than the change ratio of the used
-        observations.
+        Rounds of adjustment, completion, and filtering repeat while they change
+        more than the global change ratio of the used observations, as COLMAP's
+        global refinement does; images are filtered afterwards.
         """
         parameters = self.adjuster.parameters
         with timer.measure(MappingStage.TRIANGULATION):
+            _ = self.triangulator.complete_tracks(state)
             _ = self.triangulator.retriangulate(state)
         for _ in range(parameters.global_refinement_count):
             observation_count = int(np.count_nonzero(state.is_used))
-            with timer.measure(MappingStage.TRIANGULATION):
-                changed = self.triangulator.complete_tracks(state)
             with timer.measure(MappingStage.GLOBAL_ADJUSTMENT):
                 self.adjuster.adjust_global(state)
+            with timer.measure(MappingStage.TRIANGULATION):
+                changed = self.triangulator.complete_tracks(state)
             with timer.measure(MappingStage.FILTERING):
                 changed += self.observation_filter.filter(state)
-            if changed <= parameters.refinement_change_ratio * max(
+            if changed <= parameters.global_refinement_change_ratio * max(
                 observation_count, 1
             ):
                 break
+        with timer.measure(MappingStage.FILTERING):
+            _ = self.image_filter.filter(state, is_final=False)

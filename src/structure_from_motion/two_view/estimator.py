@@ -26,8 +26,6 @@ from .configuration import TwoViewConfiguration
 from .geometry import TwoViewGeometry
 from .parameters import TwoViewParameters
 
-_HOMOGRAPHY_SAMPLE_SIZE = 4
-
 
 @dataclass(frozen=True)
 class TwoViewEstimator:
@@ -47,9 +45,12 @@ class TwoViewEstimator:
     ----------
     parameters : TwoViewParameters, optional
         Settings of the verification.
+    seed : int, default 0
+        Seed of the random generator of every sample consensus run.
     """
 
     parameters: TwoViewParameters = field(default_factory=TwoViewParameters)
+    seed: int = 0
 
     def estimate(
         self,
@@ -80,15 +81,20 @@ class TwoViewEstimator:
         resolutions = AngularResolution.of(images.intrinsics)[
             keypoints.image_intrinsics
         ]
-        pairs: list[ImagePair[TwoViewGeometry]] = []
         offsets = cast(list[int], keypoints.offsets.tolist())
         image_resolutions = cast(list[float], resolutions.tolist())
+        matches: list[IndexArray] = []
+        tasks: list[tuple[Float64Array, Float64Array, float, Float64Array | None]] = []
         for pair in images.matches.pairs:
-            first_rows = offsets[pair.first_image] + pair.matches[:, 0]
-            second_rows = offsets[pair.second_image] + pair.matches[:, 1]
-            usable = np.flatnonzero(
-                is_ray_valid[first_rows] & is_ray_valid[second_rows]
+            # Repeated matches would count twice as inliers: keep the first of each.
+            _, firsts = cast(
+                tuple[IndexArray, IndexArray],
+                np.unique(pair.matches, axis=0, return_index=True),
             )
+            rows = np.sort(firsts)
+            first_rows = offsets[pair.first_image] + pair.matches[:, 0][rows]
+            second_rows = offsets[pair.second_image] + pair.matches[:, 1][rows]
+            usable = rows[is_ray_valid[first_rows] & is_ray_valid[second_rows]]
             threshold = (
                 self.parameters.max_error_pixels
                 * 0.5
@@ -102,9 +108,20 @@ class TwoViewEstimator:
                 if pair.match_scores is not None
                 else None
             )
-            geometry, inliers = self.verify(
-                rays[first_rows[usable]], rays[second_rows[usable]], threshold, scores
+            matches.append(usable)
+            tasks.append(
+                (
+                    rays[offsets[pair.first_image] + pair.matches[usable, 0]],
+                    rays[offsets[pair.second_image] + pair.matches[usable, 1]],
+                    threshold,
+                    scores,
+                )
             )
+        results = self.parameters.execution.map(self._verify_task, tasks)
+        pairs: list[ImagePair[TwoViewGeometry]] = []
+        for pair, usable, (geometry, inliers) in zip(
+            images.matches.pairs, matches, results, strict=True
+        ):
             kept = usable[inliers]
             pairs.append(
                 ImagePair(
@@ -118,6 +135,12 @@ class TwoViewEstimator:
         return self.parameters.ambiguity_resolver.resolve(
             ViewGraph(images.image_count, pairs)
         )
+
+    def _verify_task(
+        self, task: tuple[Float64Array, Float64Array, float, Float64Array | None]
+    ) -> tuple[TwoViewGeometry, IndexArray]:
+        # Verify one pair from its packed arguments, for the executor.
+        return self.verify(*task)
 
     def verify(
         self,
@@ -162,6 +185,7 @@ class TwoViewEstimator:
             parameters.method.solver(parameters.distance),
             EpipolarResidualCalculator(distance=parameters.distance),
             threshold,
+            self.seed,
         ).try_run(data)
         essential_inliers = self._inliers(essential, order)
         minimum_count = max(
@@ -211,6 +235,7 @@ class TwoViewEstimator:
                 candidate_poses=(pose,),
                 candidate_triangulation_angles=(angle,),
                 selected_pose_index=0,
+                is_pose_resolved=True,
                 inlier_count=len(essential_inliers),
                 homography_inlier_ratio=ratio,
                 baseline_ratio=baseline_ratio,
@@ -245,6 +270,7 @@ class TwoViewEstimator:
                 candidate_poses=(planar_poses[0].pose,),
                 candidate_triangulation_angles=(0.0,),
                 selected_pose_index=0,
+                is_pose_resolved=True,
                 inlier_count=len(inliers),
                 homography_inlier_ratio=ratio,
                 baseline_ratio=homography.baseline_ratio,
@@ -257,6 +283,7 @@ class TwoViewEstimator:
                 self._median_triangulation_angle(pose, first, second) for pose in poses
             ),
             selected_pose_index=0,
+            is_pose_resolved=len(poses) <= 1,
             inlier_count=len(inliers),
             homography_inlier_ratio=ratio,
             baseline_ratio=homography.baseline_ratio,
@@ -277,6 +304,7 @@ class TwoViewEstimator:
         # a handful of samples instead of thousands on scenes that are not planar.
         parameters = self.parameters
         consensus = parameters.homography_consensus
+        solver = HomographySolver(distance=parameters.homography_distance)
         runner_iterations: int | None = None
         if essential_inliers is None:
             rows = order
@@ -284,7 +312,7 @@ class TwoViewEstimator:
             is_inlier = np.zeros(len(first_rays), dtype=np.bool_)
             is_inlier[essential_inliers] = True
             rows = order[is_inlier[order]]
-            outlier_free = parameters.planar_inlier_ratio**_HOMOGRAPHY_SAMPLE_SIZE
+            outlier_free = parameters.planar_inlier_ratio**solver.sample_size
             runner_iterations = (
                 math.ceil(
                     math.log(1.0 - consensus.confidence) / math.log1p(-outlier_free)
@@ -292,12 +320,13 @@ class TwoViewEstimator:
                 if outlier_free < 1.0
                 else 1
             )
-        if len(rows) < _HOMOGRAPHY_SAMPLE_SIZE:
+        if len(rows) < solver.sample_size:
             return (None, np.empty(0, dtype=np.intp))
         homography = consensus.runner(
-            HomographySolver(distance=parameters.homography_distance),
+            solver,
             HomographyResidualCalculator(distance=parameters.homography_distance),
             threshold,
+            self.seed,
             runner_iterations,
         ).try_run(RayPairs(first_rays[rows], second_rays[rows]))
         return (homography, self._inliers(homography, rows))

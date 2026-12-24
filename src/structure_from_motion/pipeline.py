@@ -42,7 +42,9 @@ class StructureFromMotionPipeline:
         """
         timer = StageTimer()
         graph = self.correspondences(images, timer)
-        models = self.parameters.mapper.build_mapper().reconstruct(graph, timer)
+        parameters = self.parameters
+        mapper = parameters.mapper.build_mapper(parameters.seed)
+        models = mapper.reconstruct(graph, timer)
         image_models = np.full(images.image_count, -1, dtype=np.int64)
         for index, model in enumerate(models):
             image_models[model.image_indices] = index
@@ -74,7 +76,7 @@ class StructureFromMotionPipeline:
             rays, is_valid = keypoints.rays(
                 images.intrinsics, rows, np.repeat(np.arange(len(counts)), counts)
             )
-            verified = TwoViewEstimator(parameters.two_view).estimate(
+            verified = TwoViewEstimator(parameters.two_view, parameters.seed).estimate(
                 images, keypoints, rays, is_valid
             )
         with timer.measure(MappingStage.CORRESPONDENCE_GRAPH):

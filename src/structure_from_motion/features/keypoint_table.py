@@ -128,9 +128,8 @@ class KeypointTable:
             if len(members) == 0:
                 continue
             unprojected = intrinsic.unproject(self.pixels[rows[members]])
-            valid = np.asarray(unprojected.is_valid, dtype=np.bool_)
-            rays[members[valid]] = np.asarray(unprojected.directions, dtype=np.float64)[
-                valid
-            ]
-            is_valid[members] = valid
+            is_member_valid = np.asarray(unprojected.is_valid, dtype=np.bool_)
+            directions = np.asarray(unprojected.directions, dtype=np.float64)
+            rays[members[is_member_valid]] = directions[is_member_valid]
+            is_valid[members] = is_member_valid
         return (rays, is_valid)

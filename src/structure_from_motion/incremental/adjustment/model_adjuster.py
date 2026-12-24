@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -7,10 +8,10 @@ import numpy as np
 from array_type import BoolArray, Float64Array, IndexArray, IntegerArray
 from bundle_adjustment import (
     BundleAdjuster,
-    IntrinsicTie,
     Observations,
     ParameterMask,
     Reconstruction,
+    TrivialLoss,
 )
 from camera_parameter import CoordinateHandedness, SingleExtrinsic
 from handedness_rotation import SingleHandedRotation
@@ -49,11 +50,10 @@ class ModelAdjuster:
         """
         table = state.graph.observations
         own = table.of_image(image)
-        is_shared = np.zeros(table.track_count, dtype=np.bool_)
-        is_shared[table.track_indices[own[state.is_used[own]]]] = True
-        sharing = state.is_used & is_shared[table.track_indices]
+        shared = table.of_tracks(table.track_indices[own[state.is_used[own]]])
         counts = np.bincount(
-            table.image_indices[sharing], minlength=state.graph.image_count
+            table.image_indices[shared[state.is_used[shared]]],
+            minlength=state.graph.image_count,
         )
         counts[image] = 0
         order = np.argsort(-counts, kind="stable")
@@ -61,9 +61,21 @@ class ModelAdjuster:
         neighbors = neighbors[counts[neighbors] > 0]
         return np.concatenate([[image], neighbors]).astype(np.int64)
 
-    def adjust_local(self, state: ModelState, image: int) -> IntegerArray:
+    def adjust_local(
+        self, state: ModelState, image: int, round_index: int = 0
+    ) -> IntegerArray:
         """
         Adjust the local images of ``image`` and the points they see.
+
+        Parameters
+        ----------
+        state : ModelState
+            The growing model.
+        image : int
+            The image registered last.
+        round_index : int, default 0
+            Index of the local round, after the first of which the loss may turn
+            to least squares (see ``is_local_loss_robust_once``).
 
         Returns
         -------
@@ -74,21 +86,14 @@ class ModelAdjuster:
         table = state.graph.observations
         is_free = np.zeros(state.graph.image_count, dtype=np.bool_)
         is_free[free_images] = True
-        is_track_adjusted = np.zeros(table.track_count, dtype=np.bool_)
-        is_track_adjusted[
-            table.track_indices[state.is_used & is_free[table.image_indices]]
-        ] = True
-        observations = np.flatnonzero(
-            state.is_used & is_track_adjusted[table.track_indices]
-        )
-        self._adjust(
-            state,
-            observations,
-            is_free,
-            self.parameters.local_adjuster,
-            self.parameters.intrinsic_refinement.is_refined_locally,
-        )
-        return np.flatnonzero(is_track_adjusted)
+        seen = table.of_images(free_images)
+        tracks = np.unique(table.track_indices[seen[state.is_used[seen]]])
+        candidates = table.of_tracks(tracks)
+        adjuster = self.parameters.local_adjuster
+        if round_index > 0 and self.parameters.is_local_loss_robust_once:
+            adjuster = dataclasses.replace(adjuster, loss=TrivialLoss())
+        self._adjust(state, candidates[state.is_used[candidates]], is_free, adjuster)
+        return tracks
 
     def adjust_global(self, state: ModelState) -> None:
         """Adjust every registered image and every point of the model."""
@@ -97,7 +102,6 @@ class ModelAdjuster:
             np.flatnonzero(state.is_used),
             state.is_registered.copy(),
             self.parameters.global_adjuster,
-            True,
         )
 
     def _adjust(
@@ -106,7 +110,6 @@ class ModelAdjuster:
         observations: IndexArray,
         is_free: BoolArray,
         adjuster: BundleAdjuster,
-        is_intrinsic_refinable: bool,
     ) -> None:
         if len(observations) == 0:
             return
@@ -141,32 +144,8 @@ class ModelAdjuster:
             pixels=keypoints.pixels[rows],
             covariances=keypoints.covariances[rows],
         )
-        refined = self._refined_intrinsics(state, is_intrinsic_refinable)
-        refinement = self.parameters.intrinsic_refinement
-        ties = [
-            IntrinsicTie(intrinsic=index, parameters=parameters)
-            for index in np.flatnonzero(refined).tolist()
-            for parameters in refinement.tied_parameters(
-                state.intrinsics[index].camera_model
-            )
-        ]
-        free_rotations, free_centers = self._free_poses(state, images, is_free[images])
-        mask = ParameterMask(
-            rotations=free_rotations,
-            centers=free_centers,
-            intrinsics=[
-                refinement.mask(intrinsic.camera_model)
-                if is_refined
-                else np.zeros(
-                    len(intrinsic.camera_model.parameter_names()), dtype=np.bool_
-                )
-                for is_refined, intrinsic in zip(
-                    cast(list[bool], refined.tolist()), state.intrinsics, strict=True
-                )
-            ],
-            points=np.ones(len(tracks), dtype=np.bool_),
-            intrinsic_ties=ties,
-        )
+        is_refined = self._refined_intrinsics(state, is_free)
+        mask = self._mask(state, reconstruction, images, is_free[images], is_refined)
         result = adjuster.adjust(reconstruction, problem, mask)
         adjusted = result.reconstruction
         free_positions = np.flatnonzero(is_free[images])
@@ -185,35 +164,56 @@ class ModelAdjuster:
             ).reshape(-1, 3),
         )
         state.set_points(tracks, np.asarray(adjusted.points, dtype=np.float64))
-        for index in np.flatnonzero(refined).tolist():
+        for index in np.flatnonzero(is_refined).tolist():
             state.set_intrinsic(index, adjusted.intrinsics[index])
         state.discard(observations[~result.is_used])
 
-    def _refined_intrinsics(self, state: ModelState, is_refinable: bool) -> BoolArray:
-        # Intrinsics with enough registered images to be refined.
+    def _refined_intrinsics(self, state: ModelState, is_free: BoolArray) -> BoolArray:
+        # Intrinsics with enough registered images, all of them adjusted.
         refinement = self.parameters.intrinsic_refinement
         intrinsic_count = len(state.intrinsics)
-        if not (is_refinable and refinement.is_any_refined):
-            return np.zeros(intrinsic_count, dtype=np.bool_)
-        counts = np.bincount(
-            state.graph.keypoints.image_intrinsics[state.is_registered],
-            minlength=intrinsic_count,
+        image_intrinsics = state.graph.keypoints.image_intrinsics
+        registered = np.bincount(
+            image_intrinsics[state.is_registered], minlength=intrinsic_count
         )
-        return counts >= refinement.minimum_image_count
+        fixed = np.bincount(
+            image_intrinsics[state.is_registered & ~is_free], minlength=intrinsic_count
+        )
+        return (registered >= refinement.minimum_image_count) & np.equal(fixed, 0)
 
-    @staticmethod
-    def _free_poses(
-        state: ModelState, images: IntegerArray, is_free: BoolArray
-    ) -> tuple[BoolArray, BoolArray]:
-        # Free the rotations and centers of the free images, fixing just enough to
-        # remove the similarity gauge when fewer than two fixed images anchor it:
-        # the pose of the earliest registered free image when none is fixed, and
-        # the center coordinate of the next one farthest from the anchor.
-        rotations = is_free.copy()
-        centers = np.repeat(is_free[:, np.newaxis], 3, axis=1)
-        fixed_count = int(np.count_nonzero(~is_free))
-        if fixed_count >= 2:
-            return (rotations, centers)
+    def _mask(
+        self,
+        state: ModelState,
+        reconstruction: Reconstruction[RotationMatrix],
+        images: IntegerArray,
+        is_free: BoolArray,
+        is_refined: BoolArray,
+    ) -> ParameterMask:
+        # Free the free images, the refined intrinsic parameters, and every point.
+        # When fewer than two fixed images anchor the similarity gauge, it is fixed
+        # by the pose of the fixed image, or of the earliest registered free image,
+        # and one center coordinate of the next free image.
+        refinement = self.parameters.intrinsic_refinement
+        refined: list[int] = np.flatnonzero(is_refined).tolist()
+        fixed_intrinsics: list[int] = np.flatnonzero(~is_refined).tolist()
+        models = [state.intrinsics[index].camera_model for index in refined]
+        fixed_parameters = {
+            index: refinement.fixed_parameters(model)
+            for index, model in zip(refined, models, strict=True)
+        }
+        tied_parameters = {
+            index: refinement.tied_parameters(model)
+            for index, model in zip(refined, models, strict=True)
+        }
+        fixed_positions: list[int] = np.flatnonzero(~is_free).tolist()
+        if len(fixed_positions) >= 2:
+            return ParameterMask.create(
+                reconstruction,
+                fixed_poses=fixed_positions,
+                fixed_intrinsics=fixed_intrinsics,
+                fixed_intrinsic_parameters=fixed_parameters,
+                tied_intrinsic_parameters=tied_parameters,
+            )
         rank = {
             image: position for position, image in enumerate(state.registration_order)
         }
@@ -222,18 +222,20 @@ class ModelAdjuster:
             np.flatnonzero(is_free).tolist(),
             key=lambda position: rank[image_list[position]],
         )
-        if fixed_count == 0:
-            if len(free_positions) < 2:
-                return (rotations, centers)
-            anchor = free_positions.pop(0)
-            rotations[anchor] = False
-            centers[anchor] = False
-        else:
-            anchor = np.flatnonzero(~is_free).tolist()[0]
-        if not free_positions:
-            return (rotations, centers)
-        scale = free_positions[0]
-        camera_centers = state.camera_centers[images]
-        offset = camera_centers[[scale]] - camera_centers[[anchor]]
-        centers[scale, int(np.argmax(np.abs(offset)))] = False
-        return (rotations, centers)
+        gauge = fixed_positions + free_positions
+        if len(gauge) < 2:
+            return ParameterMask.create(
+                reconstruction,
+                fixed_poses=gauge,
+                fixed_intrinsics=fixed_intrinsics,
+                fixed_intrinsic_parameters=fixed_parameters,
+                tied_intrinsic_parameters=tied_parameters,
+            )
+        return ParameterMask.fixing_gauge(
+            reconstruction,
+            reference_image=gauge[0],
+            scale_image=gauge[1],
+            fixed_intrinsics=fixed_intrinsics,
+            fixed_intrinsic_parameters=fixed_parameters,
+            tied_intrinsic_parameters=tied_parameters,
+        )

@@ -75,11 +75,11 @@ def _geometry(configuration: TwoViewConfiguration) -> TwoViewGeometry:
     pose = Pose(
         rotation=RotationMatrix(value=np.eye(3)), translation=np.array([1.0, 0.0, 0.0])
     )
-    return TwoViewGeometry(configuration, (pose,), (0.1,), 0, 20, 0.0, 0.0)
+    return TwoViewGeometry(configuration, (pose,), (0.1,), 0, True, 20, 0.0, 0.0)
 
 
 @pytest.mark.parametrize(
-    ("is_panoramic_pair_used", "expected"), [(True, 2), (False, 1)]
+    ("is_panoramic_pair_used", "expected"), [(True, 3), (False, 2)]
 )
 def test_builder_filters_pairs(
     is_panoramic_pair_used: bool, expected: int, scene: SyntheticScene
@@ -103,5 +103,3 @@ def test_builder_filters_pairs(
     built = builder.build(subset, keypoints, verified)
     assert built.view_graph.pair_count == expected
     assert built.image_count == 4
-    with pytest.raises(ValueError, match="minimum inlier count"):
-        _ = CorrespondenceParameters(minimum_inlier_count=0)

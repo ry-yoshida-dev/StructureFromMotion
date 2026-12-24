@@ -53,13 +53,15 @@ def state(scene: SyntheticScene, graph: CorrespondenceGraph) -> ModelState:
     return state
 
 
-def test_visibility_pyramid_matches_colmap(state: ModelState) -> None:
+# Four levels score with dense occupancy grids, nine with sorted cell keys.
+@pytest.mark.parametrize("level_count", [4, 9])
+def test_visibility_pyramid_matches_colmap(state: ModelState, level_count: int) -> None:
     graph = state.graph
     table = graph.observations
     is_visible = state.is_triangulated[table.track_indices] & state.is_ray_valid
     images = np.array([3, 4, 15])
-    scores = VisibilityPyramidNextViewSelector(level_count=4).scores(
-        state, images, is_visible
+    scores = VisibilityPyramidNextViewSelector(level_count=level_count).scores(
+        state, images
     )
     size = np.asarray(state.intrinsics[0].image_size, dtype=np.float64)
     image_list = cast(list[int], images.tolist())
@@ -68,15 +70,15 @@ def test_visibility_pyramid_matches_colmap(state: ModelState) -> None:
         observations = table.of_image(image)
         observations = observations[is_visible[observations]]
         pixels = graph.keypoints.pixels[table.keypoint_rows[observations]]
-        assert score == _colmap_pyramid_score(pixels, size, 4)
+        assert score == _colmap_pyramid_score(pixels, size, level_count)
 
 
 def test_counts_and_ratios(state: ModelState) -> None:
     table = state.graph.observations
     is_visible = state.is_triangulated[table.track_indices] & state.is_ray_valid
     images = np.array([3, 8])
-    counts = VisiblePointCountNextViewSelector().scores(state, images, is_visible)
-    ratios = VisiblePointRatioNextViewSelector().scores(state, images, is_visible)
+    counts = VisiblePointCountNextViewSelector().scores(state, images)
+    ratios = VisiblePointRatioNextViewSelector().scores(state, images)
     count_list = cast(list[float], counts.tolist())
     ratio_list = cast(list[float], ratios.tolist())
     for position, image in enumerate(cast(list[int], images.tolist())):

@@ -4,9 +4,10 @@ from .adjustment import (
     IntrinsicRefinement,
     ModelAdjuster,
 )
-from .filtering import FilterParameters, ObservationFilter
+from .filtering import FilterParameters, ImageFilter, ObservationFilter
 from .initialization import (
     InitializationParameters,
+    InitializationTrials,
     InitialPairMethod,
     InitialPairSelector,
     ModelInitializer,
@@ -32,12 +33,14 @@ __all__ = [
     "AdjustmentParameters",
     "AdjustmentScheduler",
     "FilterParameters",
+    "ImageFilter",
     "ImageRegistrar",
     "IncrementalMapper",
     "IncrementalMapperParameters",
     "InitialPairMethod",
     "InitialPairSelector",
     "InitializationParameters",
+    "InitializationTrials",
     "IntrinsicRefinement",
     "ModelAdjuster",
     "ModelExport",

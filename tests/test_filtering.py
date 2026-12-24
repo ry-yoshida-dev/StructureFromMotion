@@ -1,19 +1,25 @@
 from __future__ import annotations
 
 import math
+from typing import cast
 
 import numpy as np
 import pytest
+from array_type import Float64Array
+from camera_parameter import RadialTangentialCameraModel, SingleIntrinsic
 
 from structure_from_motion import (
     CorrespondenceGraph,
     FilterParameters,
+    ImageFilter,
+    ModelExport,
     ObservationFilter,
     ReprojectionErrors,
     TrackTriangulator,
 )
 
 from .conftest import true_state
+from .lens import Lens
 from .synthetic_scene import SyntheticScene
 
 
@@ -65,3 +71,64 @@ def test_filter_removes_narrow_points(
 def test_parameters_validate() -> None:
     with pytest.raises(ValueError, match="max error"):
         _ = FilterParameters(max_error_pixels=-1.0)
+    with pytest.raises(ValueError, match="focal length ratios"):
+        _ = FilterParameters(minimum_focal_length_ratio=2.0, max_focal_length_ratio=1.0)
+    with pytest.raises(ValueError, match="image filter start count"):
+        _ = FilterParameters(image_filter_start_count=-1)
+
+
+def test_image_filter_deregisters_images_without_points(
+    scene: SyntheticScene, graph: CorrespondenceGraph
+) -> None:
+    state = true_state(scene, graph, [0, 1, 2, 3])
+    _ = TrackTriangulator().create_points(
+        state, np.arange(graph.observations.track_count), 4.0
+    )
+    # Image 4 is registered, but none of its observations joins a point.
+    state.register(
+        4,
+        cast(Float64Array, scene.rotations[4]),
+        cast(Float64Array, scene.translations[4]),
+    )
+    image_filter = ImageFilter()
+    # A growing model below the start count is not filtered.
+    assert image_filter.filter(state, is_final=False) == []
+    assert image_filter.filter(state, is_final=True) == [4]
+    assert not state.is_registered[4]
+    assert state.is_filtered[4]
+    assert 4 not in state.registration_order
+    model = ModelExport.of(state)
+    assert cast(list[int], model.image_indices.tolist()) == [0, 1, 2, 3]
+    assert np.all(np.bincount(model.observation_images) > 0)
+
+
+def test_image_filter_deregisters_bogus_cameras(
+    scene: SyntheticScene, graph: CorrespondenceGraph
+) -> None:
+    state = true_state(scene, graph, [0, 1, 2, 3])
+    _ = TrackTriangulator().create_points(
+        state, np.arange(graph.observations.track_count), 4.0
+    )
+    image_filter = ImageFilter()
+    assert not image_filter.is_bogus(state.intrinsics[0])
+    assert image_filter.filter(state, is_final=True) == []
+    # A focal length of 5 % of the image side is out of the ratio window.
+    collapsed = Lens.PINHOLE.intrinsic(focal_length=0.05 * 1024.0)
+    assert image_filter.is_bogus(collapsed)
+    assert image_filter.is_bogus(Lens.PINHOLE.intrinsic(focal_length=11.0 * 1024.0))
+    distorted = Lens.RADIAL_TANGENTIAL.intrinsic()
+    assert not image_filter.is_bogus(distorted)
+    values = np.asarray(distorted.camera_model.parameters, dtype=np.float64).copy()
+    values[distorted.camera_model.parameter_names().index("k1")] = 1.5
+    assert image_filter.is_bogus(
+        SingleIntrinsic(
+            camera_model=RadialTangentialCameraModel(parameters=values),
+            image_size=distorted.image_size,
+            pixel_origin=distorted.pixel_origin,
+        )
+    )
+    state.set_intrinsic(0, collapsed)
+    assert image_filter.filter(state, is_final=True) == [0, 1, 2, 3]
+    assert state.registered_count == 0
+    assert state.point_count == 0
+    assert int(np.count_nonzero(state.is_used)) == 0

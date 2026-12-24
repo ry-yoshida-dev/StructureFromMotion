@@ -18,8 +18,12 @@ class InitialPairSelector(ABC):
         """
         Return the indices of the candidate pairs of ``graph.view_graph``, best first.
 
-        Candidates are pairs with a relative pose and a baseline whose images are
-        both available.
+        Candidates are pairs with a resolved relative pose and a baseline whose
+        images are both available. A planar pair whose two poses the loops of the
+        view graph could not tell apart is no candidate: the wrong pose explains
+        the pair as well as the right one, often with a wider triangulation angle,
+        and a model grown from it is wrong as a whole while every check of its own
+        passes, so such pairs fail closed.
 
         Parameters
         ----------
@@ -29,12 +33,13 @@ class InitialPairSelector(ABC):
             Whether each image may join the model, (N,).
         """
         pairs = graph.view_graph.pairs
-        available = cast(list[bool], is_available.tolist())
+        is_available_list = cast(list[bool], is_available.tolist())
         is_candidate = np.array(
             [
                 pair.geometry.configuration.is_translation_determined
-                and available[pair.first_image]
-                and available[pair.second_image]
+                and pair.geometry.is_pose_resolved
+                and is_available_list[pair.first_image]
+                and is_available_list[pair.second_image]
                 for pair in pairs
             ],
             dtype=np.bool_,

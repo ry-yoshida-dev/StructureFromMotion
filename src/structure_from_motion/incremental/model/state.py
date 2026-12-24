@@ -40,20 +40,32 @@ class ModelState:
         rays, is_valid = graph.keypoints.rays(
             self._intrinsics, observations.keypoint_rows, observations.image_indices
         )
-        self._rays: Float64Array = rays
-        self._is_ray_valid: BoolArray = is_valid
+        self._initial_rays: Float64Array = rays
+        self._initial_is_ray_valid: BoolArray = is_valid
+        self._rays: Float64Array = rays.copy()
+        self._is_ray_valid: BoolArray = is_valid.copy()
         self._resolutions: Float64Array = AngularResolution.of(self._intrinsics)
         self._is_available: BoolArray = np.array(is_available, dtype=np.bool_)
         self._rotations: Float64Array = np.tile(np.eye(3), (image_count, 1, 1))
         self._translations: Float64Array = np.zeros((image_count, 3))
         self._is_registered: BoolArray = np.zeros(image_count, dtype=np.bool_)
         self._failures: IntegerArray = np.zeros(image_count, dtype=np.int64)
+        self._is_filtered: BoolArray = np.zeros(image_count, dtype=np.bool_)
         self._registration_order: list[int] = []
         self._points: Float64Array = np.full((observations.track_count, 3), np.nan)
         self._is_triangulated: BoolArray = np.zeros(
             observations.track_count, dtype=np.bool_
         )
         self._is_used: BoolArray = np.zeros(observations.count, dtype=np.bool_)
+        self._track_used_counts: IntegerArray = np.zeros(
+            observations.track_count, dtype=np.int64
+        )
+        self._image_used_counts: IntegerArray = np.zeros(image_count, dtype=np.int64)
+        self._image_visible_counts: IntegerArray = np.zeros(image_count, dtype=np.int64)
+        self._point_count: int = 0
+        self._retriangulation_trials: IntegerArray = np.zeros(
+            graph.view_graph.pair_count, dtype=np.int64
+        )
 
     @property
     def graph(self) -> CorrespondenceGraph:
@@ -79,6 +91,11 @@ class ModelState:
     def image_resolutions(self) -> Float64Array:
         """Return the angle in radians of one pixel of each image, (N,)."""
         return self._resolutions[self._graph.keypoints.image_intrinsics]
+
+    def image_resolution(self, image: int) -> float:
+        """Return the angle in radians of one pixel of ``image``."""
+        intrinsic = cast(int, self._graph.keypoints.image_intrinsics[image])
+        return cast(float, self._resolutions[intrinsic])
 
     @property
     def is_available(self) -> BoolArray:
@@ -114,6 +131,11 @@ class ModelState:
         return self._failures
 
     @property
+    def is_filtered(self) -> BoolArray:
+        """Whether each image was deregistered from this model, (N,)."""
+        return self._is_filtered
+
+    @property
     def registration_order(self) -> list[int]:
         """Return the registered images in the order they were registered."""
         return list(self._registration_order)
@@ -136,7 +158,7 @@ class ModelState:
     @property
     def point_count(self) -> int:
         """Return the number of triangulated tracks."""
-        return int(np.count_nonzero(self._is_triangulated))
+        return self._point_count
 
     @property
     def is_used(self) -> BoolArray:
@@ -146,11 +168,32 @@ class ModelState:
     @property
     def used_counts(self) -> IntegerArray:
         """Return the number of used observations of each track, (T,)."""
-        observations = self._graph.observations
-        return np.bincount(
-            observations.track_indices[self._is_used],
-            minlength=observations.track_count,
-        )
+        return self._track_used_counts
+
+    @property
+    def image_used_counts(self) -> IntegerArray:
+        """Return the number of used observations of each image, (N,)."""
+        return self._image_used_counts
+
+    @property
+    def visible_counts(self) -> IntegerArray:
+        """
+        Return the number of observations of each image that see a point, (N,).
+
+        An observation sees a point when its track is triangulated and its ray is
+        valid, whether or not it is used. Kept up to date by the transitions, so
+        that ranking the next images costs nothing per registration.
+        """
+        return self._image_visible_counts
+
+    @property
+    def retriangulation_trials(self) -> IntegerArray:
+        """Return how often each pair of the view graph was re-triangulated, (P,)."""
+        return self._retriangulation_trials
+
+    def record_retriangulation(self, pairs: IntegerArray) -> None:
+        """Count a re-triangulation of each pair of ``pairs``."""
+        self._retriangulation_trials[pairs] += 1
 
     def world_rays(self, observations: IndexArray) -> tuple[Float64Array, Float64Array]:
         """
@@ -181,6 +224,25 @@ class ModelState:
         self._is_registered[image] = True
         self._registration_order.append(image)
 
+    def deregister(self, image: int) -> None:
+        """
+        Remove a registered image with its observations, as COLMAP does.
+
+        Points left with fewer than two used observations are removed, and the
+        image is marked as filtered so that it is not registered again.
+        """
+        observations = self._graph.observations
+        own = observations.of_image(image)
+        used = own[self._is_used[own]]
+        self.discard(used)
+        tracks = observations.track_indices[used]
+        self.remove_points(tracks[self._track_used_counts[tracks] < 2])
+        self._is_registered[image] = False
+        self._is_filtered[image] = True
+        self._registration_order.remove(image)
+        self._rotations[image] = np.eye(3)
+        self._translations[image] = 0.0
+
     def record_failure(self, image: int) -> None:
         """Count a failed registration of ``image``."""
         self._failures[image] += 1
@@ -195,10 +257,17 @@ class ModelState:
     def add_points(
         self, tracks: IntegerArray, points: Float64Array, observations: IndexArray
     ) -> None:
-        """Triangulate ``tracks`` at ``points``, used by ``observations``."""
+        """Triangulate untriangulated ``tracks`` at ``points``, used by ``observations``."""
+        table = self._graph.observations
         self._points[tracks] = points
         self._is_triangulated[tracks] = True
-        self._is_used[observations] = True
+        self._point_count += len(tracks)
+        seen = table.of_tracks(tracks)
+        seen = seen[self._is_ray_valid[seen]]
+        self._image_visible_counts += np.bincount(
+            table.image_indices[seen], minlength=len(self._image_visible_counts)
+        )
+        self.use(observations)
 
     def set_points(self, tracks: IntegerArray, points: Float64Array) -> None:
         """Move the points of triangulated tracks."""
@@ -206,19 +275,29 @@ class ModelState:
 
     def use(self, observations: IndexArray) -> None:
         """Let observations of triangulated tracks contribute to their points."""
-        self._is_used[observations] = True
+        added = np.unique(observations[~self._is_used[observations]])
+        self._is_used[added] = True
+        self._count(added, 1)
 
     def discard(self, observations: IndexArray) -> None:
         """Stop observations from contributing to their points."""
-        self._is_used[observations] = False
+        removed = np.unique(observations[self._is_used[observations]])
+        self._is_used[removed] = False
+        self._count(removed, -1)
 
     def remove_points(self, tracks: IntegerArray) -> None:
         """Remove the points of ``tracks`` together with their observations."""
-        is_removed = np.zeros(len(self._is_triangulated), dtype=np.bool_)
-        is_removed[tracks] = True
-        self._is_used &= ~is_removed[self._graph.observations.track_indices]
+        table = self._graph.observations
+        tracks = np.unique(tracks[self._is_triangulated[tracks]])
+        seen = table.of_tracks(tracks)
+        self.discard(seen)
+        seen = seen[self._is_ray_valid[seen]]
+        self._image_visible_counts -= np.bincount(
+            table.image_indices[seen], minlength=len(self._image_visible_counts)
+        )
         self._is_triangulated[tracks] = False
         self._points[tracks] = np.nan
+        self._point_count -= len(tracks)
 
     def set_intrinsic(
         self, index: int, intrinsic: SingleIntrinsic[CameraModel]
@@ -238,13 +317,38 @@ class ModelState:
         self._rays[members] = rays
         self._is_ray_valid[members] = is_valid
         self._resolutions = AngularResolution.of(self._intrinsics)
+        self._recount_visible()
 
     def reset(self) -> None:
-        """Remove every image and point, keeping the failure counts."""
+        """Remove every image and point and restore the intrinsics, keeping the failure counts."""
+        self._intrinsics = list(self._graph.intrinsics)
+        self._rays[:] = self._initial_rays
+        self._is_ray_valid[:] = self._initial_is_ray_valid
+        self._resolutions = AngularResolution.of(self._intrinsics)
         self._is_registered[:] = False
+        self._is_filtered[:] = False
         self._registration_order.clear()
         self._rotations[:] = np.eye(3)
         self._translations[:] = 0.0
         self._points[:] = np.nan
         self._is_triangulated[:] = False
         self._is_used[:] = False
+        self._track_used_counts[:] = 0
+        self._image_used_counts[:] = 0
+        self._image_visible_counts[:] = 0
+        self._point_count = 0
+        self._retriangulation_trials[:] = 0
+
+    def _count(self, observations: IndexArray, step: int) -> None:
+        # Add ``step`` to the used counts of the tracks and images of distinct observations.
+        table = self._graph.observations
+        np.add.at(self._track_used_counts, table.track_indices[observations], step)
+        np.add.at(self._image_used_counts, table.image_indices[observations], step)
+
+    def _recount_visible(self) -> None:
+        # Count the visible observations of every image from scratch.
+        table = self._graph.observations
+        is_visible = self._is_triangulated[table.track_indices] & self._is_ray_valid
+        self._image_visible_counts = np.bincount(
+            table.image_indices[is_visible], minlength=len(self._image_visible_counts)
+        )

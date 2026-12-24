@@ -4,11 +4,15 @@ from dataclasses import dataclass
 
 import numpy as np
 import pytest
+from camera_parameter import PinholeCameraModel, PixelOrigin, SingleIntrinsic
+from view_graph import ImagePair, ViewGraph
 
 from structure_from_motion import (
     ConsensusEvaluator,
     ConsensusParameters,
     ConsensusSampling,
+    ImageFeatures,
+    IncrementalMapper,
     IncrementalMapperParameters,
     InitializationParameters,
     InitialPairMethod,
@@ -27,6 +31,8 @@ from structure_from_motion import (
 from .accuracy import Accuracy
 from .camera_layout import CameraLayout
 from .lens import Lens
+from .match_scoring import MatchScoring
+from .outlier_structure import OutlierStructure
 from .point_layout import PointLayout
 from .scene_generator import SceneGenerator
 from .synthetic_scene import SyntheticScene
@@ -119,8 +125,14 @@ def components_scene() -> SyntheticScene:
     return SceneGenerator(image_count=24, point_count=600, component_count=3).generate()
 
 
+# Components of 8 images are below the default minimum model size of 10.
+COMPONENT_PARAMETERS = StructureFromMotionParameters(
+    mapper=IncrementalMapperParameters(minimum_model_size=8)
+)
+
+
 def test_disconnected_components(components_scene: SyntheticScene) -> None:
-    result = _reconstruct(components_scene)
+    result = _reconstruct(components_scene, COMPONENT_PARAMETERS)
     assert [model.image_count for model in result.models] == [8, 8, 8]
     assert result.registration_ratio == 1.0
     for index, model in enumerate(result.models):
@@ -134,7 +146,7 @@ def test_disconnected_components(components_scene: SyntheticScene) -> None:
 
 def test_max_model_count(components_scene: SyntheticScene) -> None:
     parameters = StructureFromMotionParameters(
-        mapper=IncrementalMapperParameters(max_model_count=1)
+        mapper=IncrementalMapperParameters(minimum_model_size=8, max_model_count=1)
     )
     result = _reconstruct(components_scene, parameters)
     assert len(result.models) == 1
@@ -214,6 +226,235 @@ def test_focal_length_refinement(small_scene: SyntheticScene) -> None:
     assert Accuracy.of(model, small_scene).max_rotation_error_degrees < 0.1
 
 
+@pytest.mark.parametrize("focal_length", [770.0, 840.0, 630.0])
+@pytest.mark.parametrize(
+    "generator",
+    [
+        SceneGenerator(image_count=12, point_count=300, seed=7),
+        SceneGenerator(image_count=16, point_count=400, point_layout=PointLayout.PLANE),
+    ],
+    ids=["volume", "plane"],
+)
+def test_initial_focal_length_off(
+    generator: SceneGenerator, focal_length: float
+) -> None:
+    # An initial focal length 10 % to 20 % off neither blocks the initialization
+    # nor biases the model.
+    scene = generator.generate()
+    images = MatchedImages(
+        intrinsics=(Lens.PINHOLE.intrinsic(focal_length=focal_length),),
+        images=scene.images.images,
+        matches=scene.images.matches,
+    )
+    result = StructureFromMotionPipeline().reconstruct(images)
+    assert result.registration_ratio == 1.0
+    model = result.models[0]
+    assert abs(float(model.intrinsics[0].camera_model.fx) - 700.0) < 1.0
+    assert Accuracy.of(model, scene).max_rotation_error_degrees < 0.1
+
+
+@pytest.mark.parametrize("neighbor_count", [1, 2])
+def test_unresolved_planar_chain_fails_closed(neighbor_count: int) -> None:
+    # Planar pairs along a forward-moving chain leave their two poses ambiguous:
+    # the twisted pose triangulates better and once grew a model 91 degrees off.
+    scene = SceneGenerator(
+        image_count=16,
+        point_count=400,
+        camera_layout=CameraLayout.FORWARD_MOTION,
+        point_layout=PointLayout.PLANE,
+        neighbor_count=neighbor_count,
+    ).generate()
+    result = _reconstruct(scene)
+    for model in result.models:
+        assert Accuracy.of(model, scene).max_rotation_error_degrees < 0.1
+    if neighbor_count == 1:
+        assert len(result.models) == 0
+        assert np.all(np.equal(result.image_models, -1))
+
+
+@pytest.mark.parametrize(
+    "generator",
+    [
+        SceneGenerator(
+            image_count=12,
+            point_count=300,
+            seed=7,
+            outlier_ratio=0.6,
+            match_scoring=MatchScoring.ABSENT,
+        ),
+        SceneGenerator(
+            image_count=12,
+            point_count=300,
+            seed=7,
+            outlier_ratio=0.5,
+            match_scoring=MatchScoring.UNINFORMATIVE,
+        ),
+        SceneGenerator(
+            image_count=12,
+            point_count=300,
+            seed=7,
+            outlier_ratio=0.5,
+            outlier_structure=OutlierStructure.REPETITIVE,
+            match_scoring=MatchScoring.UNINFORMATIVE,
+        ),
+    ],
+    ids=["unscored", "uninformative", "repetitive"],
+)
+def test_hard_outliers(generator: SceneGenerator) -> None:
+    scene = generator.generate()
+    result = _reconstruct(scene)
+    assert result.registration_ratio == 1.0
+    model = result.models[0]
+    accuracy = Accuracy.of(model, scene)
+    assert accuracy.max_rotation_error_degrees < 0.1
+    assert accuracy.max_center_error < 2e-3
+    assert model.mean_reprojection_error < 0.8
+
+
+def test_repetitive_outliers_are_consistent() -> None:
+    # Every pair confuses the same points, so the wrong matches form tracks.
+    scene = SceneGenerator(
+        image_count=6,
+        point_count=300,
+        outlier_ratio=0.5,
+        outlier_structure=OutlierStructure.REPETITIVE,
+    ).generate()
+    for pair in scene.images.matches.pairs:
+        first = scene.keypoint_points[pair.first_image][pair.matches[:, 0]]
+        second = scene.keypoint_points[pair.second_image][pair.matches[:, 1]]
+        is_wrong = np.not_equal(first, second)
+        assert np.count_nonzero(is_wrong) > 0.3 * len(pair.matches)
+        assert np.array_equal(first[is_wrong] ^ 1, second[is_wrong])
+
+
+def test_duplicate_matches_change_nothing(small_scene: SyntheticScene) -> None:
+    matches = small_scene.images.matches
+    duplicated = ViewGraph(
+        matches.image_count,
+        [
+            ImagePair(
+                pair.first_image,
+                pair.second_image,
+                np.concatenate([pair.matches, pair.matches[::2]]),
+                None,
+                None
+                if pair.match_scores is None
+                else np.concatenate([pair.match_scores, pair.match_scores[::2]]),
+            )
+            for pair in matches.pairs
+        ],
+    )
+    images = MatchedImages(
+        intrinsics=small_scene.images.intrinsics,
+        images=small_scene.images.images,
+        matches=duplicated,
+    )
+    original = _reconstruct(small_scene).models[0]
+    model = StructureFromMotionPipeline().reconstruct(images).models[0]
+    assert np.array_equal(model.rotations, original.rotations)
+    assert np.array_equal(model.points, original.points)
+
+
+def _degenerate_inputs() -> dict[str, MatchedImages]:
+    intrinsic = SingleIntrinsic(
+        camera_model=PinholeCameraModel.create(fx=700.0, fy=700.0, cx=512.0, cy=384.0),
+        image_size=np.array([1024, 768]),
+        pixel_origin=PixelOrigin.CENTER,
+    )
+    generator = np.random.default_rng(0)
+    keypoints = generator.uniform(0.0, 700.0, (100, 2))
+    empty = np.zeros((0, 2))
+    identity = np.stack([np.arange(100)] * 2, axis=1)
+
+    def images(
+        features: list[ImageFeatures], pairs: list[ImagePair[None]]
+    ) -> MatchedImages:
+        return MatchedImages(
+            intrinsics=[intrinsic],
+            images=features,
+            matches=ViewGraph(len(features), pairs),
+        )
+
+    return {
+        "no_image": images([], []),
+        "one_image": images([ImageFeatures(0, keypoints)], []),
+        "no_keypoints": images(
+            [ImageFeatures(0, empty), ImageFeatures(0, empty)],
+            [ImagePair(0, 1, np.zeros((0, 2), dtype=np.int64), None)],
+        ),
+        "random_matches": images(
+            [
+                ImageFeatures(0, keypoints),
+                ImageFeatures(0, generator.uniform(0.0, 700.0, (100, 2))),
+            ],
+            [
+                ImagePair(
+                    0,
+                    1,
+                    np.stack([np.arange(100), generator.permutation(100)], 1),
+                    None,
+                )
+            ],
+        ),
+        "zero_baseline": images(
+            [ImageFeatures(0, keypoints) for _ in range(3)],
+            [ImagePair(0, 1, identity, None), ImagePair(1, 2, identity, None)],
+        ),
+        "one_repeated_match": images(
+            [ImageFeatures(0, keypoints), ImageFeatures(0, keypoints + 5.0)],
+            [ImagePair(0, 1, np.zeros((40, 2), dtype=np.int64), None)],
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(
+            name,
+            marks=pytest.mark.xfail(
+                raises=np.linalg.LinAlgError,
+                strict=True,
+                reason=(
+                    "MultiViewGeometry's LinearAlgebra.regular_solve raises on the "
+                    + "five-point systems of identical keypoints"
+                ),
+            ),
+        )
+        if name == "zero_baseline"
+        else name
+        for name in _degenerate_inputs()
+    ],
+)
+def test_degenerate_inputs_give_no_model(name: str) -> None:
+    images = _degenerate_inputs()[name]
+    result = StructureFromMotionPipeline().reconstruct(images)
+    assert result.models == ()
+    assert np.all(np.equal(result.image_models, -1))
+    assert result.registration_ratio == 0.0
+
+
+def test_models_below_the_minimum_size_are_discarded(
+    components_scene: SyntheticScene,
+) -> None:
+    # Each component grows a model of 8 images, which is discarded; its images
+    # stay available, so the next relaxations start from them again.
+    parameters = StructureFromMotionParameters(
+        mapper=IncrementalMapperParameters(minimum_model_size=9)
+    )
+    result = _reconstruct(components_scene, parameters)
+    assert result.models == ()
+    assert np.all(np.equal(result.image_models, -1))
+
+
+def test_minimum_model_size_follows_the_image_count() -> None:
+    mapper = IncrementalMapperParameters().build_mapper()
+    assert isinstance(mapper, IncrementalMapper)
+    assert mapper.effective_minimum_model_size(100) == 10
+    assert mapper.effective_minimum_model_size(10) == 8
+    assert mapper.effective_minimum_model_size(2) == 2
+
+
 def test_result_api(small_scene: SyntheticScene) -> None:
     result = _reconstruct(small_scene)
     model = result.models[0]
@@ -223,6 +464,9 @@ def test_result_api(small_scene: SyntheticScene) -> None:
     assert reconstruction.points.shape == (model.point_count, 3)
     assert len(observations.image_indices) == model.observation_count
     assert np.all(model.track_lengths >= 2)
+    # Every image of the model keeps observations, and its points stay seen twice.
+    assert np.all(np.bincount(model.observation_images) > 0)
+    assert np.all(np.equal(result.image_models[model.image_indices], 0))
     assert model.mean_track_length >= 2.0
     assert np.all(model.reprojection_errors <= 4.0)
     assert model.camera_centers.shape == (model.image_count, 3)
@@ -237,3 +481,5 @@ def test_result_api(small_scene: SyntheticScene) -> None:
 def test_mapper_parameters_validate() -> None:
     with pytest.raises(ValueError, match="minimum model size"):
         _ = IncrementalMapperParameters(minimum_model_size=1)
+    with pytest.raises(ValueError, match="max model trial count"):
+        _ = IncrementalMapperParameters(max_model_trial_count=0)

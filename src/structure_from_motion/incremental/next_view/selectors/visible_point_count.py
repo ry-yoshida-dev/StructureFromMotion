@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import override
 
 import numpy as np
-from array_type import BoolArray, Float64Array, IntegerArray
+from array_type import Float64Array, IntegerArray
 
 from ...model import ModelState
 from ..selector import NextViewSelector
@@ -15,12 +15,6 @@ class VisiblePointCountNextViewSelector(NextViewSelector):
     """Prefer the images that see the most points of the model."""
 
     @override
-    def scores(
-        self, state: ModelState, images: IntegerArray, is_visible: BoolArray
-    ) -> Float64Array:
+    def scores(self, state: ModelState, images: IntegerArray) -> Float64Array:
         """Return the number of visible points of each image."""
-        table = state.graph.observations
-        counts = np.bincount(
-            table.image_indices[is_visible], minlength=state.graph.image_count
-        )
-        return counts[images].astype(np.float64)
+        return state.visible_counts[images].astype(np.float64)

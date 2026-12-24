@@ -49,7 +49,6 @@ class CorrespondenceGraphBuilder:
         is_kept = np.array(
             [
                 pair.geometry.configuration.is_verified
-                and pair.match_count >= parameters.minimum_inlier_count
                 and (
                     parameters.is_panoramic_pair_used
                     or pair.geometry.configuration.is_translation_determined

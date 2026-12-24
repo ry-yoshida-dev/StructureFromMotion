@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import cast
 
 import numpy as np
 from multi_view_geometry import (
@@ -29,9 +28,12 @@ class ImageRegistrar:
     ----------
     parameters : RegistrationParameters, optional
         Solver, thresholds, and sample consensus settings.
+    seed : int, default 0
+        Seed of the random generator of every sample consensus run.
     """
 
     parameters: RegistrationParameters = field(default_factory=RegistrationParameters)
+    seed: int = 0
 
     def runner(self, threshold: float) -> SACRunner[PointRays, Pose]:
         """
@@ -46,11 +48,12 @@ class ImageRegistrar:
             P3PSolver(method=self.parameters.method),
             ReprojectionAngleResidualCalculator(),
             threshold,
+            self.seed,
         )
 
     def register(self, state: ModelState, image: int) -> bool:
         """
-        Register ``image`` in the model, or count a failure.
+        Register ``image`` in the model with its inlier observations, or count a failure.
 
         Returns
         -------
@@ -71,7 +74,7 @@ class ImageRegistrar:
         order = np.argsort(-state.used_counts[tracks], kind="stable")
         observations = observations[order]
         tracks = tracks[order]
-        resolution = cast(list[float], state.image_resolutions.tolist())[image]
+        resolution = state.image_resolution(image)
         runner = self.runner(parameters.max_error_pixels * resolution)
         result = runner.try_run(
             PointRays(state.rays[observations], state.points[tracks])
@@ -86,4 +89,7 @@ class ImageRegistrar:
         state.register(
             image, result.model.rotation_matrix, np.asarray(result.model.translation)
         )
+        # As COLMAP does, every inlier joins its point; local adjustment and
+        # filtering then judge them at the tighter threshold of the model.
+        state.use(observations[result.is_inlier])
         return True

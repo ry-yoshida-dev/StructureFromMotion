@@ -10,10 +10,12 @@ from .incremental import (
     AdjustmentParameters,
     AdjustmentScheduler,
     FilterParameters,
+    ImageFilter,
     ImageRegistrar,
     IncrementalMapper,
     IncrementalMapperParameters,
     InitializationParameters,
+    InitializationTrials,
     InitialPairMethod,
     InitialPairSelector,
     IntrinsicRefinement,
@@ -38,6 +40,7 @@ from .incremental import (
 )
 from .mapper import Mapper
 from .mapper_parameters import MapperParameters
+from .parallel import ParallelBackend, ParallelExecutor
 from .pipeline import StructureFromMotionPipeline
 from .pipeline_parameters import StructureFromMotionParameters
 from .result import MappingResult, ReconstructedModel
@@ -64,12 +67,14 @@ __all__ = [
     "CorrespondenceParameters",
     "FilterParameters",
     "ImageFeatures",
+    "ImageFilter",
     "ImageRegistrar",
     "IncrementalMapper",
     "IncrementalMapperParameters",
     "InitialPairMethod",
     "InitialPairSelector",
     "InitializationParameters",
+    "InitializationTrials",
     "IntrinsicRefinement",
     "KeypointTable",
     "Mapper",
@@ -87,13 +92,15 @@ __all__ = [
     "NextViewSelector",
     "ObservationFilter",
     "ObservationTable",
+    "ParallelBackend",
+    "ParallelExecutor",
+    "PlanarAmbiguityResolver",
     "ReconstructedModel",
     "RegistrationParameters",
-    "PlanarAmbiguityResolver",
     "RelativePoseMethod",
-    "RotationLoops",
     "ReprojectionErrors",
     "RotationLoopCheck",
+    "RotationLoops",
     "StageTimer",
     "StageTimings",
     "StructureFromMotionParameters",

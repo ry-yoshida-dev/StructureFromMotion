@@ -28,6 +28,10 @@ class TwoViewGeometry:
         pure rotation.
     selected_pose_index : int
         The candidate taken as the pose of the pair.
+    is_pose_resolved : bool
+        Whether the selected pose is known to be the right candidate: always for
+        a single candidate, and for an ambiguous pair once the loops of the view
+        graph tell its candidates apart.
     inlier_count : int
         Number of matches consistent with the pose.
     homography_inlier_ratio : float
@@ -41,13 +45,15 @@ class TwoViewGeometry:
     Raises
     ------
     ValueError
-        If the angles do not match the poses, or the selected index is out of range.
+        If the angles do not match the poses, the selected index is out of range,
+        or a single candidate is not resolved.
     """
 
     configuration: TwoViewConfiguration
     candidate_poses: Sequence[Pose]
     candidate_triangulation_angles: Sequence[float]
     selected_pose_index: int
+    is_pose_resolved: bool
     inlier_count: int
     homography_inlier_ratio: float
     baseline_ratio: float
@@ -64,13 +70,17 @@ class TwoViewGeometry:
             raise ValueError(
                 f"Invalid selected pose index: must lie in [0, {len(poses)}), got {self.selected_pose_index}."
             )
+        if len(poses) <= 1 and not self.is_pose_resolved:
+            raise ValueError(
+                "Invalid pose resolution: a geometry with at most one candidate is resolved."
+            )
         object.__setattr__(self, "candidate_poses", poses)
         object.__setattr__(self, "candidate_triangulation_angles", angles)
 
     @classmethod
     def degenerate(cls) -> TwoViewGeometry:
         """Return the geometry of a pair that no model fits."""
-        return cls(TwoViewConfiguration.DEGENERATE, (), (), 0, 0, 0.0, 0.0)
+        return cls(TwoViewConfiguration.DEGENERATE, (), (), 0, True, 0, 0.0, 0.0)
 
     @property
     def pose(self) -> Pose | None:

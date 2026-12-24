@@ -9,5 +9,12 @@ class MapperParameters(ABC):
     """Settings of a mapper, which build it."""
 
     @abstractmethod
-    def build_mapper(self) -> Mapper:
-        """Return the mapper these settings describe."""
+    def build_mapper(self, seed: int) -> Mapper:
+        """
+        Return the mapper these settings describe.
+
+        Parameters
+        ----------
+        seed : int
+            Seed of the random choices of the mapper, the pipeline's seed.
+        """

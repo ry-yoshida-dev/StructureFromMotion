@@ -42,9 +42,9 @@ def test_evaluator_builds_its_config(
     ],
 )
 def test_runner_uses_sampling(sampling: ConsensusSampling, sampler_type: type) -> None:
-    parameters = ConsensusParameters(sampling=sampling, seed=7, max_iterations=50)
+    parameters = ConsensusParameters(sampling=sampling, max_iterations=50)
     runner = parameters.runner(
-        FivePointRelativePoseSolver(), EpipolarResidualCalculator(), 0.01
+        FivePointRelativePoseSolver(), EpipolarResidualCalculator(), 0.01, 7
     )
     assert isinstance(runner.sampler, sampler_type)
     assert runner.seed == 7
@@ -57,10 +57,12 @@ def test_runner_caps_iterations() -> None:
     solver = FivePointRelativePoseSolver()
     residuals = EpipolarResidualCalculator()
     assert (
-        parameters.runner(solver, residuals, 0.01, 20).termination.max_iterations == 20
+        parameters.runner(solver, residuals, 0.01, 0, 20).termination.max_iterations
+        == 20
     )
     assert (
-        parameters.runner(solver, residuals, 0.01, 80).termination.max_iterations == 50
+        parameters.runner(solver, residuals, 0.01, 0, 80).termination.max_iterations
+        == 50
     )
 
 

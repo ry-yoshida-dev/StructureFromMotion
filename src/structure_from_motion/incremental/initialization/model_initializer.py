@@ -4,11 +4,15 @@ from dataclasses import dataclass, field
 from typing import cast
 
 import numpy as np
+from multi_view_geometry import Pose, TriangulationAngles
+from view_graph import ImagePair
 
+from ...two_view import TwoViewGeometry
 from ..adjustment import ModelAdjuster
 from ..filtering import ObservationFilter
 from ..model import ModelState
 from ..triangulation import TrackTriangulator
+from .initialization_trials import InitializationTrials
 from .parameters import InitializationParameters
 from .rotation_loop_check import RotationLoopCheck
 
@@ -18,12 +22,13 @@ class ModelInitializer:
     """
     Start a model from the best image pair that triangulates well.
 
-    Candidate pairs are tried in the selector's order, skipping pairs whose
-    rotation breaks the loops of the view graph: the first image is fixed
-    at the origin and the second placed by the pair's relative pose, their shared
-    tracks are triangulated, and the two views are adjusted and filtered. A pair
-    is accepted when enough points remain at a wide enough median angle;
-    otherwise the model is reset and the next pair tried.
+    Candidate pairs are tried in the selector's order, skipping pairs that move
+    straight forward and planar pairs whose rotation breaks the loops of the view
+    graph: the first image is fixed at the origin and the second placed by the
+    pair's relative pose, their shared tracks are triangulated, and the two views
+    are adjusted and filtered. A pair is accepted when enough points remain at a
+    wide enough median angle; otherwise the model is reset and the next pair
+    tried.
 
     Parameters
     ----------
@@ -44,7 +49,9 @@ class ModelInitializer:
     adjuster: ModelAdjuster = field(default_factory=ModelAdjuster)
     observation_filter: ObservationFilter = field(default_factory=ObservationFilter)
 
-    def initialize(self, state: ModelState, tried: set[int], relaxation: int) -> bool:
+    def initialize(
+        self, state: ModelState, trials: InitializationTrials, relaxation: int
+    ) -> bool:
         """
         Register the first two images of an empty model.
 
@@ -52,8 +59,9 @@ class ModelInitializer:
         ----------
         state : ModelState
             An empty model.
-        tried : set[int]
-            Pairs already tried, which are skipped; tried pairs are added.
+        trials : InitializationTrials
+            Candidates and images tried so far in this pass, which are skipped;
+            tried candidates are recorded.
         relaxation : int
             Number of relaxations of the acceptance thresholds.
 
@@ -62,36 +70,49 @@ class ModelInitializer:
         bool
             Whether a pair started the model; if not, the model stays empty.
         """
-        selector = self.parameters.build_selector()
-        loop_check = RotationLoopCheck(self.parameters.max_rotation_loop_error)
-        minimum_count, minimum_angle = self.parameters.relaxed(relaxation)
-        trials = 0
+        parameters = self.parameters
+        selector = parameters.build_selector()
+        loop_check = RotationLoopCheck(parameters.max_rotation_loop_error)
+        minimum_count, minimum_angle = parameters.relaxed(relaxation)
+        is_forward_motion_limited = parameters.is_forward_motion_limited(relaxation)
+        pairs = state.graph.view_graph.pairs
+        trial_count = 0
         candidates = selector.candidates(state.graph, state.is_available)
         for pair_index in cast(list[int], candidates.tolist()):
-            if pair_index in tried:
-                continue
-            if trials == self.parameters.max_trial_count:
+            if trial_count == parameters.max_trial_count:
                 break
-            tried.add(pair_index)
-            if not loop_check.is_consistent(state.graph, pair_index):
+            pair = pairs[pair_index]
+            pose = pair.geometry.pose
+            if pose is None or not trials.is_allowed(pair_index, pair.images):
                 continue
-            trials += 1
-            if self._start(state, pair_index, minimum_count, minimum_angle):
+            if is_forward_motion_limited and self._is_forward(pose):
+                continue
+            if not loop_check.is_consistent(state.graph, pair_index, relaxation):
+                continue
+            trials.record(pair_index, pair.images)
+            trial_count += 1
+            if self._start(state, pair, pose, minimum_count, minimum_angle):
                 return True
             state.reset()
         return False
 
+    def _is_forward(self, pose: Pose) -> bool:
+        # Whether the unit translation points along the viewing direction.
+        translation = np.asarray(pose.translation, dtype=np.float64)
+        norm = float(np.linalg.norm(translation))
+        if norm == 0.0:
+            return False
+        forward = np.abs(translation[2:]) / norm
+        return bool(np.any(np.greater(forward, self.parameters.max_forward_motion)))
+
     def _start(
         self,
         state: ModelState,
-        pair_index: int,
+        pair: ImagePair[TwoViewGeometry],
+        pose: Pose,
         minimum_count: int,
         minimum_angle: float,
     ) -> bool:
-        pair = state.graph.view_graph.pairs[pair_index]
-        pose = pair.geometry.pose
-        if pose is None:
-            return False
         state.register(pair.first_image, np.eye(3), np.zeros(3))
         state.register(
             pair.second_image, pose.rotation_matrix, np.asarray(pose.translation)
@@ -111,11 +132,8 @@ class ModelInitializer:
         if len(tracks) < minimum_count:
             return False
         points = state.points[tracks]
-        centers = state.camera_centers
-        to_first = points - centers[[pair.first_image]]
-        to_second = points - centers[[pair.second_image]]
-        to_first /= np.linalg.norm(to_first, axis=-1, keepdims=True)
-        to_second /= np.linalg.norm(to_second, axis=-1, keepdims=True)
-        chords = np.linalg.norm(to_first - to_second, axis=-1)
-        angles = 2.0 * np.arcsin(np.minimum(0.5 * chords, 1.0))
+        centers = state.camera_centers[[pair.first_image, pair.second_image]]
+        directions = np.concatenate([points - centers[0], points - centers[1]])
+        point_indices = np.tile(np.arange(len(tracks)), 2)
+        angles = TriangulationAngles.largest(directions, point_indices, len(tracks))
         return float(np.median(angles)) >= minimum_angle
