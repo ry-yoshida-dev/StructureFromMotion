@@ -7,6 +7,7 @@ from .relative_motions import RelativeMotions
 from .rotation_estimate import RotationEstimate
 from .rotation_estimator import GlobalRotationEstimator
 from .track_positioner import TrackPositioner
+from .view_graph_calibrator import ViewGraphCalibrator
 
 __all__ = [
     "AgreeingPairs",
@@ -18,4 +19,5 @@ __all__ = [
     "RelativeMotions",
     "RotationEstimate",
     "TrackPositioner",
+    "ViewGraphCalibrator",
 ]

@@ -53,6 +53,11 @@ def test_matched_images_validate_references() -> None:
         )
     with pytest.raises(ValueError, match="2 images"):
         _ = MatchedImages([intrinsic], [image, image], ViewGraph(3, []))
+    with pytest.raises(ValueError, match="known focal lengths"):
+        _ = MatchedImages([intrinsic], [image], ViewGraph(1, []), [True, False])
+    assert MatchedImages(
+        [intrinsic], [image], ViewGraph(1, [])
+    ).is_focal_length_known == (True,)
     with pytest.raises(ValueError, match="keypoints below"):
         _ = MatchedImages(
             [intrinsic],

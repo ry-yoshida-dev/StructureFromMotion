@@ -27,6 +27,9 @@ class MappingStage(Enum):
         Bundle adjustment of whole models.
     FILTERING : MappingStage
         Removal of observations and points that fail their checks.
+    VIEW_GRAPH_CALIBRATION : MappingStage
+        Calibration of focal lengths from the verified pairs and the new
+        relative poses, in global mapping.
     ROTATION_AVERAGING : MappingStage
         Averaging of the relative rotations and the selection of the pairs that
         agree, in global mapping.
@@ -44,5 +47,6 @@ class MappingStage(Enum):
     LOCAL_ADJUSTMENT = "local_adjustment"
     GLOBAL_ADJUSTMENT = "global_adjustment"
     FILTERING = "filtering"
+    VIEW_GRAPH_CALIBRATION = "view_graph_calibration"
     ROTATION_AVERAGING = "rotation_averaging"
     GLOBAL_POSITIONING = "global_positioning"

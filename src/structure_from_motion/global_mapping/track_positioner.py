@@ -27,7 +27,8 @@ class TrackPositioner:
     (GLOMAP's ``GlobalPositioner``, step 5 of ``GlobalMapper::Solve``). A model
     then starts from the images of one rigid component of the result, with the
     points whose observations in it are within ``max_angle_error`` of their
-    rays, GLOMAP's ``TrackFilter::FilterTracksByAngle``.
+    rays, GLOMAP's ``TrackFilter::FilterTracksByAngle``, which doubles the
+    angle for cameras whose focal length is not known.
 
     Parameters
     ----------
@@ -38,6 +39,9 @@ class TrackPositioner:
         Largest angle in radians between an observation's ray and its point seen
         from its camera for the observation to be used, GLOMAP's
         ``InlierThresholdOptions::max_angle_error`` for calibrated cameras.
+    uncalibrated_angle_factor : float, default 2.0
+        Multiple of the angle for the cameras whose focal length is not known,
+        GLOMAP's 2.
     max_track_length : int, default 25
         Most observations of a point in the positioning. GLOMAP's
         ``max_num_view_per_track`` of 100 leaves longer tracks out; here a
@@ -53,13 +57,15 @@ class TrackPositioner:
     Raises
     ------
     ValueError
-        If the angle is not positive and finite or the track length below 2.
+        If the angle is not positive and finite, its factor below 1, or the
+        track length below 2.
     """
 
     positioning: GlobalPositioningParameters = field(
         default_factory=GlobalPositioningParameters
     )
     max_angle_error: float = math.radians(1.0)
+    uncalibrated_angle_factor: float = 2.0
     max_track_length: int = 25
 
     def __post_init__(self) -> None:
@@ -67,6 +73,13 @@ class TrackPositioner:
         if not (np.isfinite(self.max_angle_error) and self.max_angle_error > 0.0):
             raise ValueError(
                 f"Invalid max angle error: must be positive and finite, got {self.max_angle_error}."
+            )
+        if not (
+            np.isfinite(self.uncalibrated_angle_factor)
+            and self.uncalibrated_angle_factor >= 1.0
+        ):
+            raise ValueError(
+                f"Invalid uncalibrated angle factor: must be finite and at least 1, got {self.uncalibrated_angle_factor}."
             )
         if self.max_track_length < 2:
             raise ValueError(
@@ -134,7 +147,8 @@ class TrackPositioner:
         Register ``images`` at their positions and add the points they agree on.
 
         A point is added when at least two observations from ``images`` are
-        within the angle of its ray; those observations are used.
+        within the angle of its ray, twice it in cameras whose focal length is
+        not known; those observations are used.
 
         Parameters
         ----------
@@ -154,12 +168,21 @@ class TrackPositioner:
             state.register(image, rotation, -rotation @ center)
         is_member = np.zeros(state.graph.image_count, dtype=np.bool_)
         is_member[images] = True
-        table = state.graph.observations
+        graph = state.graph
+        observation_images = graph.observations.image_indices[positioned.observations]
+        is_known = graph.is_focal_length_known[
+            graph.keypoints.image_intrinsics[observation_images]
+        ]
+        limits = np.where(
+            is_known,
+            self.max_angle_error,
+            self.uncalibrated_angle_factor * self.max_angle_error,
+        )
         points = positioned.observation_points
         is_kept = (
-            is_member[table.image_indices[positioned.observations]]
+            is_member[observation_images]
             & positions.is_point_determined[points]
-            & np.less_equal(positions.observation_residual_angles, self.max_angle_error)
+            & np.less_equal(positions.observation_residual_angles, limits)
         )
         counts = np.bincount(points[is_kept], minlength=len(positioned.point_tracks))
         is_point_kept = counts >= 2

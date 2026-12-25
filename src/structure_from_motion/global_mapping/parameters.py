@@ -17,6 +17,7 @@ from .global_refiner import GlobalRefiner
 from .mapper import GlobalMapper
 from .rotation_estimator import GlobalRotationEstimator
 from .track_positioner import TrackPositioner
+from .view_graph_calibrator import ViewGraphCalibrator
 
 
 def _adjustment() -> AdjustmentParameters:
@@ -39,6 +40,11 @@ class GlobalMapperParameters(MapperParameters):
 
     Parameters
     ----------
+    view_graph_calibration : ViewGraphCalibrator or None, optional
+        Calibration of the focal lengths that are not known from the verified
+        pairs before rotation averaging, GLOMAP's step 1, and the relative
+        poses estimated anew with them; None skips it, GLOMAP's
+        ``skip_view_graph_calibration``, which is off by default.
     rotation_averaging : RotationAveragingParameters, optional
         Settings of rotation averaging, GLOMAP's ``RotationEstimatorOptions``
         (see :class:`RotationAveragingParameters` for the deviations).
@@ -62,6 +68,9 @@ class GlobalMapperParameters(MapperParameters):
     max_angle_error : float, default radians(1)
         Largest angle between an observation's ray and its positioned point,
         GLOMAP's ``max_angle_error``.
+    uncalibrated_angle_factor : float, default 2.0
+        Multiple of that angle for the cameras whose focal length is not known;
+        GLOMAP's ``FilterTracksByAngle`` doubles it.
     max_track_length : int, default 25
         Most observations of a point in the positioning, a hashed subset of
         longer tracks; GLOMAP's ``max_num_view_per_track`` of 100 drops longer
@@ -102,6 +111,9 @@ class GlobalMapperParameters(MapperParameters):
         range.
     """
 
+    view_graph_calibration: ViewGraphCalibrator | None = field(
+        default_factory=ViewGraphCalibrator
+    )
     rotation_averaging: RotationAveragingParameters = field(
         default_factory=RotationAveragingParameters
     )
@@ -113,6 +125,7 @@ class GlobalMapperParameters(MapperParameters):
         default_factory=GlobalPositioningParameters
     )
     max_angle_error: float = math.radians(1.0)
+    uncalibrated_angle_factor: float = 2.0
     max_track_length: int = 25
     adjustment: AdjustmentParameters = field(default_factory=_adjustment)
     triangulation: TriangulationParameters = field(
@@ -139,6 +152,7 @@ class GlobalMapperParameters(MapperParameters):
         which have their own seeds, so ``seed`` is unused.
         """
         return GlobalMapper(
+            view_graph_calibrator=self.view_graph_calibration,
             rotation_estimator=GlobalRotationEstimator(
                 averaging=self.rotation_averaging,
                 max_rotation_error=self.max_rotation_error,
@@ -152,6 +166,7 @@ class GlobalMapperParameters(MapperParameters):
             track_positioner=TrackPositioner(
                 positioning=self.positioning,
                 max_angle_error=self.max_angle_error,
+                uncalibrated_angle_factor=self.uncalibrated_angle_factor,
                 max_track_length=self.max_track_length,
             ),
             refiner=GlobalRefiner(

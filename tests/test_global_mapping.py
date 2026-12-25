@@ -6,7 +6,7 @@ from typing import cast
 
 import numpy as np
 import pytest
-from array_type import Float64Array
+from array_type import BoolArray, Float64Array
 from view_graph import ImagePair, ViewGraph
 
 from structure_from_motion import (
@@ -28,11 +28,13 @@ from structure_from_motion import (
     StructureFromMotionPipeline,
     TrackPositioner,
     TrackTriangulator,
+    ViewGraphCalibrator,
 )
 
 from .accuracy import Accuracy
 from .camera_layout import CameraLayout
 from .point_layout import PointLayout
+from .pose_consistency import PoseConsistency
 from .ring_scene import RingScene
 from .scenarios import SCENARIOS, degenerate_inputs
 from .scene_generator import SceneGenerator
@@ -112,7 +114,18 @@ def test_defaults_follow_glomap() -> None:
     assert not parameters.is_rotation_weighted
     assert parameters.minimum_inlier_count == 30
     assert parameters.max_angle_error == math.radians(1.0)
+    assert parameters.uncalibrated_angle_factor == 2.0
     assert parameters.max_track_length == 25
+    calibration = parameters.view_graph_calibration
+    assert calibration is not None
+    assert calibration.minimum_inlier_count == 30
+    assert calibration.calibrator.loss_scale == 1e-2
+    # MultiViewGeometry stops tighter than GLOMAP's 1e-5 and 100, which
+    # stopped short of the focal length from starts far from it.
+    assert calibration.calibrator.max_iterations == 1000
+    assert calibration.calibrator.function_tolerance == 1e-8
+    assert calibration.calibrator.max_change_ratio == 10.0
+    assert calibration.calibrator.max_residual == 2.0
     assert parameters.filtering.minimum_triangulation_angle == math.radians(1.0)
     assert parameters.adjustment_round_count == 3
     assert parameters.retriangulation_count == 1
@@ -244,6 +257,65 @@ def test_a_wrong_pair_across_a_symmetric_scene_fuses_no_tracks() -> None:
     assert mixed < 0.01 * model.point_count
 
 
+@pytest.mark.parametrize("given_focal_length", [805.0, 840.0])
+def test_view_graph_calibration_corrects_a_wrong_focal_length(
+    given_focal_length: float,
+) -> None:
+    # Short tracks and a focal length 15 or 20 percent too long, marked as not
+    # known: the calibration brings it within 1 percent of the true 700
+    # pixels before rotation averaging, and the relative poses estimated anew
+    # with it agree with the final model, which a model bent by the wrong
+    # focal length would not.
+    scene = RingScene(given_focal_length=given_focal_length).generate()
+    images = dataclasses.replace(scene.images, is_focal_length_known=[False])
+    graph = StructureFromMotionPipeline().correspondences(images, StageTimer())
+    calibrated = ViewGraphCalibrator().calibrate(graph)
+    focal = float(np.asarray(calibrated.intrinsics[0].camera_model.fx))
+    assert abs(focal - 700.0) < 7.0
+    result = StructureFromMotionPipeline(GLOBAL).reconstruct(images)
+    assert result.registration_ratio == 1.0
+    model = result.models[0]
+    assert Accuracy.of(model, scene).max_rotation_error_degrees < 0.2
+    angles = PoseConsistency.angles(model, result.correspondence_graph)
+    assert np.median(angles) < 0.2
+    assert np.percentile(angles, 95) < 0.5
+
+
+def test_known_and_undetermined_focal_lengths_are_kept(
+    graph: CorrespondenceGraph,
+) -> None:
+    # Known focal lengths, the default, leave the graph as it is; so do
+    # cameras that all fixate one center, whose pairs do not determine theirs.
+    assert ViewGraphCalibrator().calibrate(graph) is graph
+    scene = RingScene(track_lengths=None, point_count=1500).generate()
+    images = dataclasses.replace(scene.images, is_focal_length_known=[False])
+    fixating = StructureFromMotionPipeline().correspondences(images, StageTimer())
+    assert ViewGraphCalibrator().calibrate(fixating) is fixating
+
+
+def test_models_start_from_the_observations_within_the_angle(
+    graph: CorrespondenceGraph,
+) -> None:
+    # A camera whose focal length is not known accepts twice the angle, as in
+    # GLOMAP's FilterTracksByAngle.
+    motions = RelativeMotions.of(graph, 30)
+    estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
+    unknown = dataclasses.replace(graph, is_focal_length_known=np.array([False]))
+    images = np.arange(graph.image_count)
+    used: list[BoolArray] = []
+    for current, angle in ((graph, 2e-4), (unknown, 1e-4), (graph, 1e-4)):
+        state = ModelState(current, np.ones(graph.image_count, dtype=np.bool_))
+        positioner = TrackPositioner(max_angle_error=angle)
+        positioned = positioner.position(state, estimate)
+        positioner.seed(state, positioned, estimate, images)
+        used.append(state.is_used.copy())
+        angles = positioned.positions.observation_residual_angles
+        is_used = state.is_used[positioned.observations]
+        assert np.all(np.less_equal(angles[is_used], 2e-4))
+    np.testing.assert_array_equal(used[0], used[1])
+    assert np.count_nonzero(used[2]) < np.count_nonzero(used[1])
+
+
 def test_long_tracks_are_subsampled_across_the_images(
     graph: CorrespondenceGraph,
 ) -> None:
@@ -284,6 +356,10 @@ def test_settings_are_validated() -> None:
         _ = TrackPositioner(max_angle_error=0.0)
     with pytest.raises(ValueError, match="max track length"):
         _ = TrackPositioner(max_track_length=1)
+    with pytest.raises(ValueError, match="uncalibrated angle factor"):
+        _ = TrackPositioner(uncalibrated_angle_factor=0.5)
+    with pytest.raises(ValueError, match="minimum inlier count"):
+        _ = ViewGraphCalibrator(minimum_inlier_count=7)
     with pytest.raises(ValueError, match="round count"):
         _ = GlobalRefiner(
             ModelAdjuster(), TrackTriangulator(), FilterParameters(), 0, 1, 10.0, 1e-3

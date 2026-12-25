@@ -16,6 +16,8 @@ Pytest suite for the `structure_from_motion` package. Synthetic scenes with know
 | [lens.py](lens.py) | `Lens`: pinhole, radial-tangential, or fisheye cameras |
 | [axis_rotation.py](axis_rotation.py) | `AxisRotation`: rotations about a coordinate axis to perturb poses |
 | [alignment.py](alignment.py) | `SimilarityAlignment`: Umeyama alignment of a model to the truth |
+| [ring_scene.py](ring_scene.py) | `RingScene`: a ring of cameras with short tracks and a given focal length, or around a half-turn symmetric scene with wrong pairs |
+| [pose_consistency.py](pose_consistency.py) | `PoseConsistency`: agreement of a model's rotations with the relative poses of its pairs |
 | [scenarios.py](scenarios.py) | `Scenario`: the end-to-end scenes with the accuracy they must reach, shared by both mappers, and degenerate inputs |
 | [accuracy.py](accuracy.py) | `Accuracy`: rotation, center, and point errors of an aligned model |
 | [test_features.py](test_features.py) | Input validation, keypoint tables, rays, and angular resolution |
@@ -28,4 +30,4 @@ Pytest suite for the `structure_from_motion` package. Synthetic scenes with know
 | [test_adjustment.py](test_adjustment.py) | Intrinsic refinement masks and focal length ties, the global schedule, local images, and the gauge |
 | [test_initialization.py](test_initialization.py) | Initial pair orders, rotation loops, trust in planar poses, relaxation, and the start of a model |
 | [test_mapper.py](test_mapper.py) | End-to-end accuracy per scenario, components, determinism, alternative methods, focal refinement, and the result |
-| [test_global_mapping.py](test_global_mapping.py) | Global mapping: accuracy per scenario, components, degenerate inputs, GLOMAP's defaults, rotation filtering, and trusted pairs |
+| [test_global_mapping.py](test_global_mapping.py) | Global mapping: accuracy per scenario, components, degenerate inputs, GLOMAP's defaults, rotation filtering, trusted pairs and planar pairs resolved by the rotations, tracks joined anew against a wrong pair, view graph calibration of a wrong focal length, the angle filter of the start of a model, and the subsampling of long tracks |

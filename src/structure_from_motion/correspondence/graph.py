@@ -35,6 +35,8 @@ class CorrespondenceGraph:
     track_builder : TrackBuilder
         How the matches were joined into tracks, which :meth:`restricted`
         repeats on fewer pairs.
+    is_focal_length_known : BoolArray
+        Whether the focal length of each intrinsic is known, (K,).
     """
 
     intrinsics: Sequence[SingleIntrinsic[CameraModel]]
@@ -43,6 +45,7 @@ class CorrespondenceGraph:
     tracks: Tracks
     observations: ObservationTable
     track_builder: TrackBuilder
+    is_focal_length_known: BoolArray
 
     @property
     def image_count(self) -> int:
@@ -68,13 +71,30 @@ class CorrespondenceGraph:
         ValueError
             If the mask is not boolean with one entry per pair.
         """
-        view_graph = self.view_graph.filtered(is_pair_kept)
+        return self.rebuilt(self.view_graph.filtered(is_pair_kept), self.intrinsics)
+
+    def rebuilt(
+        self,
+        view_graph: ViewGraph[TwoViewGeometry],
+        intrinsics: Sequence[SingleIntrinsic[CameraModel]],
+    ) -> CorrespondenceGraph:
+        """
+        Return a graph of other pairs and intrinsics, with its tracks joined anew.
+
+        Parameters
+        ----------
+        view_graph : ViewGraph[TwoViewGeometry]
+            Verified pairs of the same images and keypoints.
+        intrinsics : Sequence[SingleIntrinsic[CameraModel]]
+            Intrinsics of the K cameras, such as recalibrated ones.
+        """
         tracks = self.track_builder.build(view_graph)
         return CorrespondenceGraph(
-            intrinsics=self.intrinsics,
+            intrinsics=tuple(intrinsics),
             keypoints=self.keypoints,
             view_graph=view_graph,
             tracks=tracks,
             observations=ObservationTable.of(tracks, self.keypoints),
             track_builder=self.track_builder,
+            is_focal_length_known=self.is_focal_length_known,
         )

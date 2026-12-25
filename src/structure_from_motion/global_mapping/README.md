@@ -2,7 +2,7 @@
 
 ## Overview
 
-Global mapping in the manner of GLOMAP (Pan et al., 2024): average the relative rotations of the verified pairs and drop the pairs that disagree, join the matches of the pairs that agree into tracks anew, as GLOMAP's `TrackEngine` does, so that a dropped wrong pair fuses no tracks, position the cameras and points jointly from the rotated rays of those tracks, start a model from each rigid component, and refine it by bundle adjustment with GLOMAP's schedule of filters and re-triangulation. The models index the tracks of the graph of the agreeing pairs, which the mapper returns with them.
+Global mapping in the manner of GLOMAP (Pan et al., 2024): calibrate the focal lengths that are not known from the verified pairs and estimate their relative poses anew, average the relative rotations of the verified pairs and drop the pairs that disagree, join the matches of the pairs that agree into tracks anew, as GLOMAP's `TrackEngine` does, so that a dropped wrong pair fuses no tracks, position the cameras and points jointly from the rotated rays of those tracks, start a model from each rigid component, and refine it by bundle adjustment with GLOMAP's schedule of filters and re-triangulation. The models index the tracks of the graph of the agreeing pairs, which the mapper returns with them.
 
 Calibrated and resolved planar pairs give rotations. Panoramic pairs give rotations too, and their matches join tracks whose rays position the cameras and points; only their translation direction, which they do not determine, is unused, and joint positioning does not need it. Planar pairs that the other pairs left ambiguous, or resolved to the candidate that rotation averaging then dropped, are tried again after averaging and trusted when one of their candidate rotations agrees with the averaged rotations. An image that only planar pairs left ambiguous connect gets no rotation and no model, whereas GLOMAP, which estimates an essential matrix for every pair, still averages one; the incremental mapper can register such an image by its points. The model, triangulation, adjustment, and filtering come from [../reconstruction/](../reconstruction/README.md).
 
@@ -13,6 +13,7 @@ Calibrated and resolved planar pairs give rotations. Panoramic pairs give rotati
 | [mapper.py](mapper.py) | `GlobalMapper`: rotations, positions, a model per rigid component, and refinement |
 | [parameters.py](parameters.py) | `GlobalMapperParameters`: settings of every stage with GLOMAP's defaults, and the mapper they build |
 | [relative_motions.py](relative_motions.py) | `RelativeMotions`: the relative poses of the verified pairs that rotation averaging uses |
+| [view_graph_calibrator.py](view_graph_calibrator.py) | `ViewGraphCalibrator`: focal lengths that are not known, from the verified pairs, and the relative poses they imply |
 | [rotation_estimator.py](rotation_estimator.py) | `GlobalRotationEstimator`: rounds of rotation averaging and of filtering the motions that disagree |
 | [rotation_estimate.py](rotation_estimate.py) | `RotationEstimate`: averaged rotations, kept motions, and components |
 | [agreeing_pairs.py](agreeing_pairs.py) | `AgreeingPairs`: the pairs whose relative rotation agrees with the averaged rotations |

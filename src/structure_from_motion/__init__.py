@@ -16,6 +16,7 @@ from .global_mapping import (
     RelativeMotions,
     RotationEstimate,
     TrackPositioner,
+    ViewGraphCalibrator,
 )
 from .incremental import (
     ImageRegistrar,
@@ -99,10 +100,10 @@ __all__ = [
     "InitializationTrials",
     "IntrinsicRefinement",
     "KeypointTable",
+    "MappedModels",
     "Mapper",
     "MapperMethod",
     "MapperParameters",
-    "MappedModels",
     "MappingResult",
     "MappingStage",
     "MatchedImages",
@@ -142,6 +143,7 @@ __all__ = [
     "TwoViewEstimator",
     "TwoViewGeometry",
     "TwoViewParameters",
+    "ViewGraphCalibrator",
     "VisibilityPyramidNextViewSelector",
     "VisiblePointCountNextViewSelector",
     "VisiblePointRatioNextViewSelector",

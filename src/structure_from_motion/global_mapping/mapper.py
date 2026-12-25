@@ -16,6 +16,7 @@ from .global_refiner import GlobalRefiner
 from .relative_motions import RelativeMotions
 from .rotation_estimator import GlobalRotationEstimator
 from .track_positioner import TrackPositioner
+from .view_graph_calibrator import ViewGraphCalibrator
 
 
 @dataclass(frozen=True)
@@ -38,14 +39,17 @@ class GlobalMapper(Mapper):
     ``GlobalMapperParameters().build_mapper()`` builds the mapper with GLOMAP's
     defaults.
 
+    First, as GLOMAP does, the focal lengths that are not known are calibrated
+    from the verified pairs and the relative poses estimated anew with them.
     Unlike GLOMAP, which keeps only the largest connected component, every
     component of at least the minimum size gives a model, as with the
-    incremental mapper. GLOMAP's view graph calibration, which refines focal
-    lengths from the fundamental matrices of uncalibrated pairs, is not run:
-    the intrinsics are refined by bundle adjustment only.
+    incremental mapper.
 
     Parameters
     ----------
+    view_graph_calibrator : ViewGraphCalibrator or None
+        Calibration of the focal lengths that are not known, and the relative
+        poses they imply; None skips it.
     rotation_estimator : GlobalRotationEstimator
         Rotation averaging and the filtering of disagreeing pairs.
     agreeing_pairs : AgreeingPairs
@@ -72,6 +76,7 @@ class GlobalMapper(Mapper):
         the model count not positive.
     """
 
+    view_graph_calibrator: ViewGraphCalibrator | None
     rotation_estimator: GlobalRotationEstimator
     agreeing_pairs: AgreeingPairs
     track_positioner: TrackPositioner
@@ -103,10 +108,13 @@ class GlobalMapper(Mapper):
         """
         Reconstruct every model the graph supports.
 
-        The models index the tracks of the graph restricted to the trusted
-        pairs, which the result returns with them.
+        The models index the tracks of the graph, with calibrated intrinsics,
+        restricted to the trusted pairs, which the result returns with them.
         """
         image_count = graph.image_count
+        if self.view_graph_calibrator is not None:
+            with timer.measure(MappingStage.VIEW_GRAPH_CALIBRATION):
+                graph = self.view_graph_calibrator.calibrate(graph)
         motions = RelativeMotions.of(graph, self.minimum_inlier_count)
         with timer.measure(MappingStage.ROTATION_AVERAGING):
             estimate = self.rotation_estimator.estimate(motions, image_count)
