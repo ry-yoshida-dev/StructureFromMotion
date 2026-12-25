@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 import numpy as np
@@ -53,8 +54,13 @@ class PositionedTracks:
             )
         )
         sizes = np.bincount(labels[labels >= 0], minlength=1)
+        order = np.argsort(labels, kind="stable").astype(np.int64)
+        counts: list[int] = sizes.tolist()
+        # Components follow the unassigned images in the sorted order; the
+        # last start, the total, has no component and is cut off by zip.
+        starts = itertools.accumulate(counts, initial=int(np.count_nonzero(labels < 0)))
         return [
-            np.flatnonzero(np.equal(labels, label)).astype(np.int64)
-            for label in range(len(sizes))
-            if sizes[label] >= minimum_size
+            order[start : start + count]
+            for count, start in zip(counts, starts, strict=False)
+            if count >= minimum_size
         ]
