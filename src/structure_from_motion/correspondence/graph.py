@@ -3,8 +3,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from array_type import BoolArray
 from camera_parameter import CameraModel, SingleIntrinsic
-from view_graph import Tracks, ViewGraph
+from view_graph import TrackBuilder, Tracks, ViewGraph
 
 from ..features import KeypointTable
 from ..two_view import TwoViewGeometry
@@ -31,6 +32,9 @@ class CorrespondenceGraph:
         Tracks joined from the inlier matches.
     observations : ObservationTable
         Observations of the tracks.
+    track_builder : TrackBuilder
+        How the matches were joined into tracks, which :meth:`restricted`
+        repeats on fewer pairs.
     """
 
     intrinsics: Sequence[SingleIntrinsic[CameraModel]]
@@ -38,8 +42,39 @@ class CorrespondenceGraph:
     view_graph: ViewGraph[TwoViewGeometry]
     tracks: Tracks
     observations: ObservationTable
+    track_builder: TrackBuilder
 
     @property
     def image_count(self) -> int:
         """Return the number of images N."""
         return self.keypoints.image_count
+
+    def restricted(self, is_pair_kept: BoolArray) -> CorrespondenceGraph:
+        """
+        Return the graph of the kept pairs, with its tracks joined anew from their matches.
+
+        GLOMAP's ``TrackEngine`` builds its tracks from the pairs that survive
+        rotation averaging in the same way: a wrong pair that is dropped then
+        no longer fuses two tracks, which keeping the tracks of all pairs and
+        removing observations would not undo.
+
+        Parameters
+        ----------
+        is_pair_kept : BoolArray
+            Whether each pair of the view graph is kept, (P,).
+
+        Raises
+        ------
+        ValueError
+            If the mask is not boolean with one entry per pair.
+        """
+        view_graph = self.view_graph.filtered(is_pair_kept)
+        tracks = self.track_builder.build(view_graph)
+        return CorrespondenceGraph(
+            intrinsics=self.intrinsics,
+            keypoints=self.keypoints,
+            view_graph=view_graph,
+            tracks=tracks,
+            observations=ObservationTable.of(tracks, self.keypoints),
+            track_builder=self.track_builder,
+        )

@@ -15,7 +15,6 @@ from .global_mapping import (
     PositionedTracks,
     RelativeMotions,
     RotationEstimate,
-    SupportedObservations,
     TrackPositioner,
 )
 from .incremental import (
@@ -57,7 +56,7 @@ from .reconstruction import (
     TrackTriangulator,
     TriangulationParameters,
 )
-from .result import MappingResult, ReconstructedModel
+from .result import MappedModels, MappingResult, ReconstructedModel
 from .timing import MappingStage, StageTimer, StageTimings
 from .two_view import (
     PlanarAmbiguityResolver,
@@ -103,6 +102,7 @@ __all__ = [
     "Mapper",
     "MapperMethod",
     "MapperParameters",
+    "MappedModels",
     "MappingResult",
     "MappingStage",
     "MatchedImages",
@@ -135,7 +135,6 @@ __all__ = [
     "StageTimings",
     "StructureFromMotionParameters",
     "StructureFromMotionPipeline",
-    "SupportedObservations",
     "TrackPositioner",
     "TrackTriangulator",
     "TriangulationParameters",

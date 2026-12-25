@@ -12,7 +12,7 @@ from ..reconstruction.adjustment import AdjustmentScheduler, ModelAdjuster
 from ..reconstruction.filtering import ImageFilter, ObservationFilter
 from ..reconstruction.model import ModelExport, ModelState
 from ..reconstruction.triangulation import TrackTriangulator
-from ..result import ReconstructedModel
+from ..result import MappedModels, ReconstructedModel
 from ..timing import MappingStage, StageTimer
 from .initialization import InitializationTrials, ModelInitializer
 from .next_view import NextViewSelector
@@ -107,7 +107,7 @@ class IncrementalMapper(Mapper):
     @override
     def reconstruct(
         self, graph: CorrespondenceGraph, timer: StageTimer
-    ) -> list[ReconstructedModel]:
+    ) -> MappedModels:
         """
         Reconstruct every model the graph supports.
 
@@ -142,7 +142,7 @@ class IncrementalMapper(Mapper):
             if self._is_finished(models, is_available):
                 break
         models.sort(key=lambda model: -model.image_count)
-        return models
+        return MappedModels(models, graph)
 
     def _is_finished(
         self, models: list[ReconstructedModel], is_available: BoolArray

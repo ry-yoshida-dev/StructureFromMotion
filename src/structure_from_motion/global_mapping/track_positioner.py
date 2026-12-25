@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import cast
 
 import numpy as np
-from array_type import BoolArray, Float64Array, IntegerArray
+from array_type import Float64Array, IntegerArray
 from multi_view_geometry import (
     GlobalPositioner,
     GlobalPositioningParameters,
@@ -23,8 +23,7 @@ class TrackPositioner:
     """
     Position the images and tracks from rotated rays, and start a model from a rigid component.
 
-    The supported observations of images with an averaged rotation become world
-    rays, which global positioning turns into camera centers and points
+    The observations of images with an averaged rotation become world rays, which global positioning turns into camera centers and points
     (GLOMAP's ``GlobalPositioner``, step 5 of ``GlobalMapper::Solve``). A model
     then starts from the images of one rigid component of the result, with the
     points whose observations in it are within ``max_angle_error`` of their
@@ -78,25 +77,22 @@ class TrackPositioner:
         self,
         state: ModelState,
         estimate: RotationEstimate,
-        is_supported: BoolArray,
     ) -> PositionedTracks:
         """
-        Position every image with a rotation and the tracks its supported observations see.
+        Position every image with a rotation and the tracks it sees.
 
         Parameters
         ----------
         state : ModelState
-            An empty model on the correspondence graph, for its rays.
+            An empty model on the graph of the trusted pairs, for its rays.
         estimate : RotationEstimate
             The averaged rotations and their components.
-        is_supported : BoolArray
-            Whether each observation is matched by a trusted pair, (O,).
         """
         graph: CorrespondenceGraph = state.graph
         table = graph.observations
         image_indices = table.image_indices
         components = estimate.image_components[image_indices]
-        used = np.flatnonzero(is_supported & state.is_ray_valid & (components >= 0))
+        used = np.flatnonzero(state.is_ray_valid & (components >= 0))
         component_count = max(estimate.component_count, 1)
         keys = table.track_indices[used] * component_count + components[used]
         # Within each point, observations in a pseudo-random order of their

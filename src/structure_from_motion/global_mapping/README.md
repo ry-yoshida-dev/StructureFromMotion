@@ -2,7 +2,9 @@
 
 ## Overview
 
-Global mapping in the manner of GLOMAP (Pan et al., 2024): average the relative rotations of the verified pairs and drop the pairs that disagree, position the cameras and points jointly from the rotated rays of the observations that the agreeing pairs support, start a model from each rigid component, and refine it by bundle adjustment with GLOMAP's schedule of filters and re-triangulation. Calibrated and resolved planar pairs give rotations; panoramic pairs give rotations too, but no positions, since joint positioning uses only rays to points; planar pairs left ambiguous are left out of the averaging and trusted afterwards when one of their candidate rotations agrees with the averaged rotations. The model, triangulation, adjustment, and filtering come from [../reconstruction/](../reconstruction/README.md).
+Global mapping in the manner of GLOMAP (Pan et al., 2024): average the relative rotations of the verified pairs and drop the pairs that disagree, join the matches of the pairs that agree into tracks anew, as GLOMAP's `TrackEngine` does, so that a dropped wrong pair fuses no tracks, position the cameras and points jointly from the rotated rays of those tracks, start a model from each rigid component, and refine it by bundle adjustment with GLOMAP's schedule of filters and re-triangulation. The models index the tracks of the graph of the agreeing pairs, which the mapper returns with them.
+
+Calibrated and resolved planar pairs give rotations. Panoramic pairs give rotations too, and their matches join tracks whose rays position the cameras and points; only their translation direction, which they do not determine, is unused, and joint positioning does not need it. Planar pairs that the other pairs left ambiguous, or resolved to the candidate that rotation averaging then dropped, are tried again after averaging and trusted when one of their candidate rotations agrees with the averaged rotations. An image that only planar pairs left ambiguous connect gets no rotation and no model, whereas GLOMAP, which estimates an essential matrix for every pair, still averages one; the incremental mapper can register such an image by its points. The model, triangulation, adjustment, and filtering come from [../reconstruction/](../reconstruction/README.md).
 
 ## Components
 
@@ -14,7 +16,6 @@ Global mapping in the manner of GLOMAP (Pan et al., 2024): average the relative 
 | [rotation_estimator.py](rotation_estimator.py) | `GlobalRotationEstimator`: rounds of rotation averaging and of filtering the motions that disagree |
 | [rotation_estimate.py](rotation_estimate.py) | `RotationEstimate`: averaged rotations, kept motions, and components |
 | [agreeing_pairs.py](agreeing_pairs.py) | `AgreeingPairs`: the pairs whose relative rotation agrees with the averaged rotations |
-| [supported_observations.py](supported_observations.py) | `SupportedObservations`: the track observations that an agreeing pair matches |
 | [track_positioner.py](track_positioner.py) | `TrackPositioner`: global positioning of the images and tracks, and the start of a model from a rigid component |
 | [component_ranking.py](component_ranking.py) | `ComponentRanking`: components renumbered by decreasing size |
 | [positioned_tracks.py](positioned_tracks.py) | `PositionedTracks`: the positions with the tracks and observations behind them |

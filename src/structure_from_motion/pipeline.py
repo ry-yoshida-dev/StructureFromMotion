@@ -44,14 +44,14 @@ class StructureFromMotionPipeline:
         graph = self.correspondences(images, timer)
         parameters = self.parameters
         mapper = parameters.mapper.build_mapper(parameters.seed)
-        models = mapper.reconstruct(graph, timer)
+        mapped = mapper.reconstruct(graph, timer)
         image_models = np.full(images.image_count, -1, dtype=np.int64)
-        for index, model in enumerate(models):
+        for index, model in enumerate(mapped.models):
             image_models[model.image_indices] = index
         return MappingResult(
-            models=models,
+            models=mapped.models,
             image_models=image_models,
-            correspondence_graph=graph,
+            correspondence_graph=mapped.correspondence_graph,
             timings=timer.timings(),
         )
 

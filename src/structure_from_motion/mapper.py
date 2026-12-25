@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 
 from .correspondence import CorrespondenceGraph
-from .result import ReconstructedModel
+from .result import MappedModels
 from .timing import StageTimer
 
 
@@ -13,7 +13,7 @@ class Mapper(ABC):
     @abstractmethod
     def reconstruct(
         self, graph: CorrespondenceGraph, timer: StageTimer
-    ) -> list[ReconstructedModel]:
+    ) -> MappedModels:
         """
         Reconstruct every model the graph supports.
 
@@ -26,8 +26,9 @@ class Mapper(ABC):
 
         Returns
         -------
-        list[ReconstructedModel]
-            The models, largest first; each image is in at most one.
+        MappedModels
+            The models, largest first, each image in at most one, and the graph
+            whose tracks they index.
         """
 
     @staticmethod

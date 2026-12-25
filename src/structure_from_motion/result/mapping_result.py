@@ -24,7 +24,9 @@ class MappingResult:
     image_models : IntegerArray
         Model of each input image, -1 where it was not registered, (N,).
     correspondence_graph : CorrespondenceGraph
-        Verified pairs and tracks the models were built from.
+        Verified pairs and tracks the models were built from, whose tracks
+        their ``point_tracks`` index; for the global mapper, the pairs that
+        agree with the averaged rotations and the tracks joined from them.
     timings : StageTimings
         Seconds spent in each stage.
     """

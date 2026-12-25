@@ -65,4 +65,5 @@ class CorrespondenceGraphBuilder:
             view_graph=graph,
             tracks=tracks,
             observations=ObservationTable.of(tracks, keypoints),
+            track_builder=parameters.track_builder,
         )

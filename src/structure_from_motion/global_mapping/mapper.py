@@ -9,13 +9,12 @@ from ..correspondence import CorrespondenceGraph
 from ..mapper import Mapper
 from ..reconstruction.filtering import ImageFilter
 from ..reconstruction.model import ModelExport, ModelState
-from ..result import ReconstructedModel
+from ..result import MappedModels, ReconstructedModel
 from ..timing import MappingStage, StageTimer
 from .agreeing_pairs import AgreeingPairs
 from .global_refiner import GlobalRefiner
 from .relative_motions import RelativeMotions
 from .rotation_estimator import GlobalRotationEstimator
-from .supported_observations import SupportedObservations
 from .track_positioner import TrackPositioner
 
 
@@ -27,12 +26,15 @@ class GlobalMapper(Mapper):
     Every image is placed at once instead of one at a time (Pan, Baráth,
     Pollefeys, and Schönberger, "Global Structure-from-Motion Revisited", ECCV
     2024): the relative rotations of the verified pairs are averaged, twice,
-    with the pairs that disagree dropped in between; the pairs that agree,
-    including planar pairs whose ambiguity the averaged rotations resolve,
-    select the observations whose rays position the cameras and points jointly;
-    each parallel rigid component of the result starts a model with the
-    observations that agree with it; and bundle adjustment with GLOMAP's
-    schedule of filters and re-triangulation refines it.
+    with the pairs that disagree dropped in between; the matches of the pairs
+    that agree, including planar pairs whose ambiguity the averaged rotations
+    resolve, are joined into tracks anew, as GLOMAP's ``TrackEngine`` does, so
+    that a dropped wrong pair fuses no tracks; their rays position the cameras
+    and points jointly; each parallel rigid component of the result starts a
+    model with the observations that agree with it; and bundle adjustment with
+    GLOMAP's schedule of filters and re-triangulation refines it. The models
+    index the tracks of that restricted graph, which :meth:`reconstruct`
+    returns with them.
     ``GlobalMapperParameters().build_mapper()`` builds the mapper with GLOMAP's
     defaults.
 
@@ -47,8 +49,8 @@ class GlobalMapper(Mapper):
     rotation_estimator : GlobalRotationEstimator
         Rotation averaging and the filtering of disagreeing pairs.
     agreeing_pairs : AgreeingPairs
-        The pairs trusted after rotation averaging, whose matches support the
-        observations of the models.
+        The pairs trusted after rotation averaging, whose matches are joined
+        into the tracks of the models.
     track_positioner : TrackPositioner
         Global positioning and the start of each model.
     refiner : GlobalRefiner
@@ -97,19 +99,23 @@ class GlobalMapper(Mapper):
     @override
     def reconstruct(
         self, graph: CorrespondenceGraph, timer: StageTimer
-    ) -> list[ReconstructedModel]:
-        """Reconstruct every model the graph supports."""
+    ) -> MappedModels:
+        """
+        Reconstruct every model the graph supports.
+
+        The models index the tracks of the graph restricted to the trusted
+        pairs, which the result returns with them.
+        """
         image_count = graph.image_count
         motions = RelativeMotions.of(graph, self.minimum_inlier_count)
         with timer.measure(MappingStage.ROTATION_AVERAGING):
             estimate = self.rotation_estimator.estimate(motions, image_count)
             is_trusted = self.agreeing_pairs.mask(graph, motions, estimate)
-            is_supported = SupportedObservations.mask(graph, is_trusted)
+        with timer.measure(MappingStage.CORRESPONDENCE_GRAPH):
+            trusted = graph.restricted(is_trusted)
         with timer.measure(MappingStage.GLOBAL_POSITIONING):
             positioned = self.track_positioner.position(
-                ModelState(graph, np.ones(image_count, dtype=np.bool_)),
-                estimate,
-                is_supported,
+                ModelState(trusted, np.ones(image_count, dtype=np.bool_)), estimate
             )
         minimum_size = self.minimum_kept_size(self.minimum_model_size, image_count)
         models: list[ReconstructedModel] = []
@@ -123,7 +129,7 @@ class GlobalMapper(Mapper):
                 break
             is_available = np.zeros(image_count, dtype=np.bool_)
             is_available[images] = True
-            state = ModelState(graph, is_available)
+            state = ModelState(trusted, is_available)
             with timer.measure(MappingStage.GLOBAL_POSITIONING):
                 self.track_positioner.seed(state, positioned, estimate, images)
             self.refiner.refine(state, timer)
@@ -132,4 +138,4 @@ class GlobalMapper(Mapper):
             if state.registered_count >= (minimum_size if models else 2):
                 models.append(ModelExport.of(state))
         models.sort(key=lambda model: -model.image_count)
-        return models
+        return MappedModels(models, trusted)

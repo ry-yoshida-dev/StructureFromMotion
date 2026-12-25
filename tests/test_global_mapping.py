@@ -26,7 +26,6 @@ from structure_from_motion import (
     StageTimer,
     StructureFromMotionParameters,
     StructureFromMotionPipeline,
-    SupportedObservations,
     TrackPositioner,
     TrackTriangulator,
 )
@@ -34,6 +33,7 @@ from structure_from_motion import (
 from .accuracy import Accuracy
 from .camera_layout import CameraLayout
 from .point_layout import PointLayout
+from .ring_scene import RingScene
 from .scenarios import SCENARIOS, degenerate_inputs
 from .scene_generator import SceneGenerator
 from .synthetic_scene import SyntheticScene
@@ -148,15 +148,26 @@ def test_rotation_averaging_drops_a_wrong_motion(
     assert math.degrees(max(errors)) < 0.1
 
 
-def test_trusted_pairs_support_the_observations(graph: CorrespondenceGraph) -> None:
+def test_the_tracks_are_joined_anew_from_the_trusted_pairs(
+    graph: CorrespondenceGraph,
+) -> None:
     motions = RelativeMotions.of(graph, 30)
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
     is_trusted = AgreeingPairs(math.radians(10.0), 30).mask(graph, motions, estimate)
-    assert np.all(is_trusted[motions.pair_indices])
-    is_supported = SupportedObservations.mask(graph, is_trusted)
-    assert np.all(is_supported)
-    none = SupportedObservations.mask(graph, np.zeros_like(is_trusted))
-    assert not np.any(none)
+    assert np.all(is_trusted)
+    same = graph.restricted(is_trusted)
+    assert same.tracks.track_count == graph.tracks.track_count
+    np.testing.assert_array_equal(
+        same.observations.track_offsets, graph.observations.track_offsets
+    )
+    assert graph.restricted(np.zeros_like(is_trusted)).tracks.track_count == 0
+    # Without the pairs of image 0 its keypoints join no track.
+    pairs = graph.view_graph.image_pairs
+    is_kept = np.all(np.not_equal(pairs, 0), axis=1)
+    without = graph.restricted(is_kept)
+    assert without.view_graph.pair_count == int(np.count_nonzero(is_kept))
+    assert not np.any(np.equal(without.observations.image_indices, 0))
+    assert without.track_builder is graph.track_builder
 
 
 def test_a_planar_pair_resolved_to_the_wrong_pose_is_trusted_by_its_other() -> None:
@@ -200,16 +211,46 @@ def test_a_planar_pair_resolved_to_the_wrong_pose_is_trusted_by_its_other() -> N
     assert np.all(is_trusted)
 
 
+def test_a_wrong_pair_across_a_symmetric_scene_fuses_no_tracks() -> None:
+    # One pair matches the twins of a half-turn symmetric scene: verified,
+    # consistent, and dropped by rotation averaging. Tracks kept from every
+    # verified pair fused 1217 of 1795 tracks across the two sides, and the
+    # model stayed 0.05 degrees off (1.7 with three wrong pairs). Joined anew
+    # from the trusted pairs they reach the 0.03 degrees of the scene without
+    # the wrong pair.
+    scene = RingScene(
+        track_lengths=None, point_count=1500, wrong_pair_step=30
+    ).generate()
+    result = StructureFromMotionPipeline(GLOBAL).reconstruct(scene.images)
+    assert result.registration_ratio == 1.0
+    model = result.models[0]
+    accuracy = Accuracy.of(model, scene)
+    assert accuracy.max_rotation_error_degrees < 0.04
+    assert accuracy.max_center_error < 1e-3
+    graph = result.correspondence_graph
+    pairs = graph.view_graph.image_pairs
+    assert not np.any(np.equal(pairs[:, 1] - pairs[:, 0], 30))
+    # The model's points index the returned graph, whose tracks, but for a
+    # few joined by wrong matches, each see one true point.
+    table = graph.observations
+    owners = np.concatenate(scene.keypoint_points)[
+        graph.keypoints.offsets[table.image_indices] + table.keypoint_indices
+    ]
+    offsets = cast(list[int], table.track_offsets.tolist())
+    mixed = 0
+    for track in cast(list[int], model.point_tracks.tolist()):
+        seen = owners[offsets[track] : offsets[track + 1]]
+        mixed += len(set(cast(list[int], seen[seen >= 0].tolist()))) > 1
+    assert mixed < 0.01 * model.point_count
+
+
 def test_long_tracks_are_subsampled_across_the_images(
     graph: CorrespondenceGraph,
 ) -> None:
     motions = RelativeMotions.of(graph, 30)
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
     state = ModelState(graph, np.ones(graph.image_count, dtype=np.bool_))
-    is_supported = np.ones(graph.observations.count, dtype=np.bool_)
-    positioned = TrackPositioner(max_track_length=4).position(
-        state, estimate, is_supported
-    )
+    positioned = TrackPositioner(max_track_length=4).position(state, estimate)
     lengths = np.bincount(positioned.observation_points)
     full = np.diff(graph.observations.track_offsets)[positioned.point_tracks]
     np.testing.assert_array_equal(lengths, np.minimum(full, 4))
