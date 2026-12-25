@@ -25,7 +25,9 @@ from structure_from_motion import (
     ModelAdjuster,
     ModelState,
     ObservationFilter,
+    PositionedTracks,
     RelativeMotions,
+    RotationEstimate,
     StageTimer,
     StructureFromMotionParameters,
     StructureFromMotionPipeline,
@@ -408,6 +410,44 @@ def test_rotation_angles_are_measured() -> None:
         ]
     )
     assert math.isclose(AgreeingPairs.angle(turn, np.eye(3)), angle, rel_tol=1e-12)
+
+
+@dataclass(frozen=True)
+class _SplittingPositioner(TrackPositioner):
+    """A positioner that splits the cameras into two rigid components at ``split``."""
+
+    split: int = 8
+
+    @override
+    def position(
+        self, state: ModelState, estimate: RotationEstimate
+    ) -> PositionedTracks:
+        positioned = super().position(state, estimate)
+        image_count = state.graph.image_count
+        labels = np.greater_equal(np.arange(image_count), self.split).astype(np.int64)
+        positions = dataclasses.replace(
+            positioned.positions, camera_component_indices=labels
+        )
+        return dataclasses.replace(positioned, positions=positions)
+
+
+def test_each_rigid_component_of_one_rotation_component_starts_a_model(
+    graph: CorrespondenceGraph,
+) -> None:
+    # Rotations that one component holds together while the positions fall
+    # apart into two rigid components give a model for each.
+    estimate = GlobalRotationEstimator().estimate(
+        RelativeMotions.of(graph, 30), graph.image_count
+    )
+    assert estimate.component_count == 1
+    mapper = GlobalMapperParameters(minimum_model_size=3).build_mapper()
+    assert isinstance(mapper, GlobalMapper)
+    splitting = dataclasses.replace(mapper, track_positioner=_SplittingPositioner())
+    mapped = splitting.reconstruct(graph, StageTimer())
+    images = sorted(
+        cast(list[int], model.image_indices.tolist()) for model in mapped.models
+    )
+    assert images == [list(range(8)), list(range(8, 16))]
 
 
 @dataclass(frozen=True)
