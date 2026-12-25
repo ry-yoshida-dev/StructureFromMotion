@@ -30,6 +30,12 @@ class TrackPositioner:
     rays, GLOMAP's ``TrackFilter::FilterTracksByAngle``, which doubles the
     angle for cameras whose focal length is not known.
 
+    As GLOMAP's ``min_num_view_per_track`` of 3 does, the positioning's
+    ``minimum_track_length`` of 3 leaves points seen by fewer than three
+    positioned images out, and the re-triangulation of the refinement may add
+    them later; a point that is positioned starts the model when two of its
+    observations in the component are within the angle.
+
     Parameters
     ----------
     positioning : GlobalPositioningParameters, optional
