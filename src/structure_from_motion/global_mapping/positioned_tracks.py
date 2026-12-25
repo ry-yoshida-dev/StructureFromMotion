@@ -6,6 +6,8 @@ import numpy as np
 from array_type import IndexArray, IntegerArray
 from multi_view_geometry import GlobalPositions
 
+from .component_ranking import ComponentRanking
+
 
 @dataclass(frozen=True, eq=False)
 class PositionedTracks:
@@ -45,14 +47,14 @@ class PositionedTracks:
             Fewest images of a returned component.
         """
         positions = self.positions
-        labels = np.where(
-            positions.is_camera_determined, positions.camera_component_indices, -1
+        labels = ComponentRanking.ranked(
+            np.where(
+                positions.is_camera_determined, positions.camera_component_indices, -1
+            )
         )
-        is_member = labels >= 0
-        sizes = np.bincount(labels[is_member], minlength=1)
-        order = np.argsort(-sizes, kind="stable")
+        sizes = np.bincount(labels[labels >= 0], minlength=1)
         return [
             np.flatnonzero(np.equal(labels, label)).astype(np.int64)
-            for label in order.tolist()
+            for label in range(len(sizes))
             if sizes[label] >= minimum_size
         ]

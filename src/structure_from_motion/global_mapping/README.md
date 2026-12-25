@@ -16,5 +16,6 @@ Global mapping in the manner of GLOMAP (Pan et al., 2024): average the relative 
 | [agreeing_pairs.py](agreeing_pairs.py) | `AgreeingPairs`: the pairs whose relative rotation agrees with the averaged rotations |
 | [supported_observations.py](supported_observations.py) | `SupportedObservations`: the track observations that an agreeing pair matches |
 | [track_positioner.py](track_positioner.py) | `TrackPositioner`: global positioning of the images and tracks, and the start of a model from a rigid component |
+| [component_ranking.py](component_ranking.py) | `ComponentRanking`: components renumbered by decreasing size |
 | [positioned_tracks.py](positioned_tracks.py) | `PositionedTracks`: the positions with the tracks and observations behind them |
 | [global_refiner.py](global_refiner.py) | `GlobalRefiner`: bundle adjustment with tightening filters and re-triangulation |

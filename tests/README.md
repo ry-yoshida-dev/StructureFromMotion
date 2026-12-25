@@ -16,6 +16,7 @@ Pytest suite for the `structure_from_motion` package. Synthetic scenes with know
 | [lens.py](lens.py) | `Lens`: pinhole, radial-tangential, or fisheye cameras |
 | [axis_rotation.py](axis_rotation.py) | `AxisRotation`: rotations about a coordinate axis to perturb poses |
 | [alignment.py](alignment.py) | `SimilarityAlignment`: Umeyama alignment of a model to the truth |
+| [scenarios.py](scenarios.py) | `Scenario`: the end-to-end scenes with the accuracy they must reach, shared by both mappers, and degenerate inputs |
 | [accuracy.py](accuracy.py) | `Accuracy`: rotation, center, and point errors of an aligned model |
 | [test_features.py](test_features.py) | Input validation, keypoint tables, rays, and angular resolution |
 | [test_consensus.py](test_consensus.py) | Evaluators, sampling, iteration caps, and runners of the consensus settings |

@@ -158,12 +158,9 @@ class IncrementalMapper(Mapper):
         """
         Return the fewest registered images of a kept model among ``image_count``.
 
-        It is the minimum model size, lowered to half the images when that is
-        fewer, as COLMAP's ``CustomizeIncrementalPipelineOptions`` does, but not
-        below 2, since a single image is no model. It applies to every model
-        but the first, which COLMAP keeps whatever its size.
+        See :meth:`Mapper.minimum_kept_size`.
         """
-        return max(2, min(self.minimum_model_size, int(0.5 * image_count)))
+        return self.minimum_kept_size(self.minimum_model_size, image_count)
 
     def grow(self, state: ModelState, timer: StageTimer) -> None:
         """

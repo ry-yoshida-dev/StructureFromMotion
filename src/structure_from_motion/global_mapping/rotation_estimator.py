@@ -4,7 +4,6 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
-from array_type import IntegerArray
 from multi_view_geometry import (
     GlobalRotationAverager,
     GraphEdges,
@@ -12,6 +11,7 @@ from multi_view_geometry import (
     RotationAveragingParameters,
 )
 
+from .component_ranking import ComponentRanking
 from .relative_motions import RelativeMotions
 from .rotation_estimate import RotationEstimate
 
@@ -99,18 +99,7 @@ class GlobalRotationEstimator:
         return RotationEstimate(
             rotations=rotations,
             is_motion_kept=is_kept,
-            image_components=self._components(motions.pairs[is_kept], image_count),
+            image_components=ComponentRanking.ranked(
+                GraphEdges(motions.pairs[is_kept], image_count).component_indices
+            ),
         )
-
-    @staticmethod
-    def _components(pairs: IntegerArray, image_count: int) -> IntegerArray:
-        # Components numbered by decreasing size, ties by their smallest image.
-        labels = GraphEdges(pairs, image_count).component_indices
-        is_member = labels >= 0
-        sizes = np.bincount(labels[is_member])
-        order = np.argsort(-sizes, kind="stable")
-        rank = np.empty(len(sizes), dtype=np.int64)
-        rank[order] = np.arange(len(sizes))
-        components = np.full(image_count, -1, dtype=np.int64)
-        components[is_member] = rank[labels[is_member]]
-        return components

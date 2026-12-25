@@ -109,7 +109,7 @@ class GlobalMapper(Mapper):
                 estimate,
                 is_supported,
             )
-        minimum_size = max(2, min(self.minimum_model_size, image_count // 2))
+        minimum_size = self.minimum_kept_size(self.minimum_model_size, image_count)
         models: list[ReconstructedModel] = []
         for images in positioned.component_images(2):
             if len(models) == self.max_model_count:

@@ -30,9 +30,9 @@ from structure_from_motion import (
 )
 
 from .accuracy import Accuracy
+from .scenarios import SCENARIOS, degenerate_inputs
 from .scene_generator import SceneGenerator
 from .synthetic_scene import SyntheticScene
-from .test_mapper import SCENARIOS, degenerate_inputs
 
 GLOBAL = StructureFromMotionParameters(mapper=MapperMethod.GLOBAL.build())
 
@@ -87,7 +87,7 @@ def test_the_model_count_is_limited() -> None:
 
 
 @pytest.mark.parametrize("name", list(degenerate_inputs()))
-def testdegenerate_inputs_give_no_model(name: str) -> None:
+def test_degenerate_inputs_give_no_model(name: str) -> None:
     result = StructureFromMotionPipeline(GLOBAL).reconstruct(degenerate_inputs()[name])
     assert result.models == ()
     assert result.registration_ratio == 0.0

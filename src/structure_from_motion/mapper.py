@@ -29,3 +29,22 @@ class Mapper(ABC):
         list[ReconstructedModel]
             The models, largest first; each image is in at most one.
         """
+
+    @staticmethod
+    def minimum_kept_size(minimum_model_size: int, image_count: int) -> int:
+        """
+        Return the fewest registered images of a kept model among ``image_count``.
+
+        It is the minimum model size, lowered to half the images when that is
+        fewer, as COLMAP's ``CustomizeIncrementalPipelineOptions`` does, but not
+        below 2, since a single image is no model. It applies to every model
+        but the first, which COLMAP keeps whatever its size.
+
+        Parameters
+        ----------
+        minimum_model_size : int
+            The mapper's minimum model size.
+        image_count : int
+            Number of images N of the graph.
+        """
+        return max(2, min(minimum_model_size, image_count // 2))
