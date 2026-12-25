@@ -23,8 +23,13 @@ class ReconstructedModel:
     One connected reconstruction: registered images, points, and observations.
 
     Poses map world points into right-handed camera frames (+Z forward, +X right,
-    +Y down). The world frame and scale are those of the model's initial pair:
-    the first image at the origin, and the baseline to the second image about one.
+    +Y down). The world frame and scale are an arbitrary similarity gauge that
+    depends on the mapper: the incremental mapper starts from its initial pair,
+    the first image at the origin and the baseline to the second image about
+    one, which bundle adjustment then shifts; the global mapper keeps that of
+    global positioning, the camera centers about centered at the origin with a
+    root-mean-square distance of about one from it.
+    Align a model to a reference by a similarity before comparing positions.
 
     Attributes
     ----------
