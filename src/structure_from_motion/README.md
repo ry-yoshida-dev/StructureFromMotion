@@ -12,6 +12,7 @@ Incremental structure from motion on matched keypoints: two-view geometry, the c
 | [consensus/](consensus/README.md) | Robust estimation settings shared by every estimator |
 | [two_view/](two_view/README.md) | Verification and relative pose of each matched image pair |
 | [correspondence/](correspondence/README.md) | Verified pairs and the tracks built from them |
+| [reconstruction/](reconstruction/README.md) | The model during mapping, triangulation, bundle adjustment, and filtering, shared by the mappers |
 | [incremental/](incremental/README.md) | The incremental mapper and its components |
 | [parallel/](parallel/README.md) | Execution of independent tasks on serial, thread, or process backends |
 | [result/](result/README.md) | Reconstructed models and the outcome of a run |

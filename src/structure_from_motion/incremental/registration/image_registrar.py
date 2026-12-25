@@ -11,7 +11,7 @@ from multi_view_geometry import (
 )
 from sample_consensus import SACRunner
 
-from ..model import ModelState
+from ...reconstruction.model import ModelState
 from .parameters import RegistrationParameters
 
 
