@@ -42,11 +42,15 @@ class IncrementalMapperParameters(MapperParameters):
     max_model_trial_count : int, default 200
         Most models started in one pass over the images, kept or not, COLMAP's
         ``init_num_trials``.
+    abandon_trial_count : int, default 30
+        Failed registrations in a row after which a model below the minimum model
+        size stops growing, COLMAP's ``kMinNumInitialRegTrials``.
 
     Raises
     ------
     ValueError
-        If the minimum model size is less than 2 or a model count not positive.
+        If the minimum model size is less than 2, a model count not positive, or
+        the abandon trial count negative.
     """
 
     initialization: InitializationParameters = field(
@@ -62,6 +66,7 @@ class IncrementalMapperParameters(MapperParameters):
     minimum_model_size: int = 10
     max_model_count: int = 50
     max_model_trial_count: int = 200
+    abandon_trial_count: int = 30
 
     def __post_init__(self) -> None:
         """Validate the settings."""
@@ -75,6 +80,10 @@ class IncrementalMapperParameters(MapperParameters):
         ):
             if count < 1:
                 raise ValueError(f"Invalid {name}: must be positive, got {count}.")
+        if self.abandon_trial_count < 0:
+            raise ValueError(
+                f"Invalid abandon trial count: must not be negative, got {self.abandon_trial_count}."
+            )
 
     @override
     def build_mapper(self, seed: int = 0) -> Mapper:
@@ -98,4 +107,5 @@ class IncrementalMapperParameters(MapperParameters):
             minimum_model_size=self.minimum_model_size,
             max_model_count=self.max_model_count,
             max_model_trial_count=self.max_model_trial_count,
+            abandon_trial_count=self.abandon_trial_count,
         )

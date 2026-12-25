@@ -64,11 +64,15 @@ class IncrementalMapper(Mapper):
         Most models reconstructed.
     max_model_trial_count : int
         Most models started in one pass over the images, kept or not.
+    abandon_trial_count : int
+        Failed registrations in a row after which a model below the minimum
+        model size stops growing (see :meth:`grow`).
 
     Raises
     ------
     ValueError
-        If the minimum model size is less than 2 or a model count not positive.
+        If the minimum model size is less than 2, a model count not positive, or
+        the abandon trial count negative.
     """
 
     initializer: ModelInitializer
@@ -81,6 +85,7 @@ class IncrementalMapper(Mapper):
     minimum_model_size: int
     max_model_count: int
     max_model_trial_count: int
+    abandon_trial_count: int
 
     def __post_init__(self) -> None:
         """Validate the model counts."""
@@ -94,6 +99,10 @@ class IncrementalMapper(Mapper):
         ):
             if count < 1:
                 raise ValueError(f"Invalid {name}: must be positive, got {count}.")
+        if self.abandon_trial_count < 0:
+            raise ValueError(
+                f"Invalid abandon trial count: must not be negative, got {self.abandon_trial_count}."
+            )
 
     @override
     def reconstruct(
@@ -160,6 +169,13 @@ class IncrementalMapper(Mapper):
         """
         Register images into an initialized model until none registers.
 
+        The ranked candidates are tried in order until one registers. As in
+        COLMAP's ``IncrementalPipeline::ReconstructSubModel``, a model that is
+        still below the minimum model size gives up on a ranking once more than
+        ``abandon_trial_count`` candidates failed in a row (COLMAP's
+        ``kMinNumInitialRegTrials``), so that a model started from a poor pair
+        ends early and the next initial pair is tried.
+
         Parameters
         ----------
         state : ModelState
@@ -168,6 +184,7 @@ class IncrementalMapper(Mapper):
             Accumulates the time of each stage.
         """
         registration = self.registrar.parameters
+        minimum_size = self.effective_minimum_model_size(state.graph.image_count)
         scheduler = AdjustmentScheduler(self.adjuster.parameters)
         scheduler.record_global(state)
         while True:
@@ -178,11 +195,16 @@ class IncrementalMapper(Mapper):
                     registration.max_failure_count,
                 )
             registered = -1
-            for image in cast(list[int], ranked.tolist()):
+            for trial, image in enumerate(cast(list[int], ranked.tolist())):
                 with timer.measure(MappingStage.REGISTRATION):
                     is_registered = self.registrar.register(state, image)
                 if is_registered:
                     registered = image
+                    break
+                if (
+                    trial >= self.abandon_trial_count
+                    and state.registered_count < minimum_size
+                ):
                     break
             if registered < 0:
                 if len(ranked) == 0 or not scheduler.has_grown(state):

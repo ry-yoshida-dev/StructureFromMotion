@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import dataclasses
+from dataclasses import dataclass, field
+from typing import cast, override
 
 import numpy as np
 import pytest
+from array_type import Float64Array, IntegerArray
 from camera_parameter import PinholeCameraModel, PixelOrigin, SingleIntrinsic
 from view_graph import ImagePair, ViewGraph
 
@@ -12,6 +15,7 @@ from structure_from_motion import (
     ConsensusParameters,
     ConsensusSampling,
     ImageFeatures,
+    ImageRegistrar,
     IncrementalMapper,
     IncrementalMapperParameters,
     InitializationParameters,
@@ -19,12 +23,15 @@ from structure_from_motion import (
     MappingResult,
     MappingStage,
     MatchedImages,
+    ModelState,
     NextViewMethod,
     NextViewParameters,
+    NextViewSelector,
     PlanarAmbiguityResolver,
     PlanarResolutionMethod,
     RegistrationParameters,
     RelativePoseMethod,
+    StageTimer,
     StructureFromMotionParameters,
     StructureFromMotionPipeline,
     TwoViewParameters,
@@ -476,6 +483,61 @@ def test_minimum_model_size_follows_the_image_count() -> None:
     assert mapper.effective_minimum_model_size(2) == 2
 
 
+@dataclass(frozen=True)
+class _FailingRegistrar(ImageRegistrar):
+    """A registrar that fails every image and records the attempts."""
+
+    attempts: list[int] = field(default_factory=list[int])
+
+    @override
+    def register(self, state: ModelState, image: int) -> bool:
+        self.attempts.append(image)
+        state.record_failure(image)
+        return False
+
+
+class _AllImagesSelector(NextViewSelector):
+    """A selector that ranks every unregistered image, ascending."""
+
+    @override
+    def rank(
+        self, state: ModelState, minimum_visible_count: int, max_failure_count: int
+    ) -> IntegerArray:
+        is_untried = np.equal(state.registration_failures, 0)
+        return np.flatnonzero(~state.is_registered & is_untried)
+
+    @override
+    def scores(self, state: ModelState, images: IntegerArray) -> Float64Array:
+        return np.zeros(len(images))
+
+
+@pytest.mark.parametrize(("minimum_model_size", "attempt_count"), [(10, 31), (2, 38)])
+def test_small_models_give_up_after_failed_registrations(
+    minimum_model_size: int, attempt_count: int
+) -> None:
+    # As COLMAP's kMinNumInitialRegTrials: a model of 2 images below the minimum
+    # size stops after the 31st failure in a row; at the minimum size it tries all.
+    scene = SceneGenerator(image_count=40, point_count=100).generate()
+    graph = StructureFromMotionPipeline().correspondences(scene.images, StageTimer())
+    state = ModelState(graph, np.ones(graph.image_count, dtype=np.bool_))
+    for image in (0, 1):
+        state.register(
+            image,
+            cast(Float64Array, scene.rotations[image]),
+            cast(Float64Array, scene.translations[image]),
+        )
+    mapper = IncrementalMapperParameters(
+        minimum_model_size=minimum_model_size
+    ).build_mapper()
+    assert isinstance(mapper, IncrementalMapper)
+    registrar = _FailingRegistrar()
+    mapper = dataclasses.replace(
+        mapper, registrar=registrar, next_view_selector=_AllImagesSelector()
+    )
+    mapper.grow(state, StageTimer())
+    assert len(registrar.attempts) == attempt_count
+
+
 def test_result_api(small_scene: SyntheticScene) -> None:
     result = _reconstruct(small_scene)
     model = result.models[0]
@@ -504,3 +566,5 @@ def test_mapper_parameters_validate() -> None:
         _ = IncrementalMapperParameters(minimum_model_size=1)
     with pytest.raises(ValueError, match="max model trial count"):
         _ = IncrementalMapperParameters(max_model_trial_count=0)
+    with pytest.raises(ValueError, match="abandon trial count"):
+        _ = IncrementalMapperParameters(abandon_trial_count=-1)
