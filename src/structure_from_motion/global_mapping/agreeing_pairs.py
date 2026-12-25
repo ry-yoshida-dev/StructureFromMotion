@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import cast
 
 import numpy as np
 from array_type import BoolArray, Float64Array
+from rotation import SpecialOrthogonalMatrix
 
 from ..correspondence import CorrespondenceGraph
 from .relative_motions import RelativeMotions
@@ -86,5 +86,4 @@ class AgreeingPairs:
     @staticmethod
     def angle(first: Float64Array, second: Float64Array) -> float:
         """Return the angle in radians of the rotation between two rotation matrices."""
-        trace = float(np.sum(first * second))
-        return math.acos(min(max(0.5 * (trace - 1.0), -1.0), 1.0))
+        return float(SpecialOrthogonalMatrix.angles(first @ second.T))
