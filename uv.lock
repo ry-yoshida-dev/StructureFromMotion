@@ -7,7 +7,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-18T14:10:16.962064Z"
+exclude-newer = "2026-12-18T19:13:04.513844Z"
 exclude-newer-span = "P7D"
 
 [[package]]
@@ -275,7 +275,7 @@ wheels = [
 [[package]]
 name = "multi-view-geometry"
 version = "0.1.0"
-source = { git = "https://github.com/ry-yoshida-dev/MultiViewGeometry.git#2d6819d631fdea925ef3f5b5295b4f7cd7fb026c" }
+source = { git = "https://github.com/ry-yoshida-dev/MultiViewGeometry.git#b11fabc91b5db72896459e70f57cf14d6c848d2b" }
 dependencies = [
     { name = "array-type" },
     { name = "numpy" },
@@ -525,7 +525,7 @@ wheels = [
 [[package]]
 name = "sample-consensus"
 version = "0.1.0"
-source = { git = "https://github.com/ry-yoshida-dev/SampleConsensus.git#e68100a637c973e26fe18e0e5b9e7db57d2256fe" }
+source = { git = "https://github.com/ry-yoshida-dev/SampleConsensus.git#52be87dd21e89370ab87e3ebc2cfed767396e319" }
 dependencies = [
     { name = "array-sampling", extra = ["numpy"] },
     { name = "array-type" },
