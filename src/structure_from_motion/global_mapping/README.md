@@ -11,7 +11,7 @@ Calibrated and resolved planar pairs give rotations. Panoramic pairs give rotati
 | Component | Description |
 |---|---|
 | [mapper.py](mapper.py) | `GlobalMapper`: rotations, positions, a model per rigid component, and refinement |
-| [parameters.py](parameters.py) | `GlobalMapperParameters`: settings of every stage with GLOMAP's defaults, and the mapper they build |
+| [mapper_parameters.py](mapper_parameters.py) | `GlobalMapperParameters`: settings of every stage with GLOMAP's defaults, and the mapper they build |
 | [relative_motions.py](relative_motions.py) | `RelativeMotions`: the relative poses of the verified pairs that rotation averaging uses |
 | [view_graph_calibrator.py](view_graph_calibrator.py) | `ViewGraphCalibrator`: focal lengths that are not known, from the verified pairs, and the relative poses they imply |
 | [rotation_estimator.py](rotation_estimator.py) | `GlobalRotationEstimator`: rounds of rotation averaging and of filtering the motions that disagree |

@@ -12,4 +12,4 @@ Incremental mapping in the manner of COLMAP: start from the best image pair, the
 | [next_view/](next_view/README.md) | Ranking of the images to register next |
 | [registration/](registration/README.md) | Absolute pose of the next image |
 | [mapper.py](mapper.py) | `IncrementalMapper`: the loop of initialization, registration, triangulation, adjustment, and filtering |
-| [parameters.py](parameters.py) | `IncrementalMapperParameters`: settings of every component, and the mapper they build |
+| [mapper_parameters.py](mapper_parameters.py) | `IncrementalMapperParameters`: settings of every component, and the mapper they build |

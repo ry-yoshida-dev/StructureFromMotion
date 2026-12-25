@@ -3,7 +3,7 @@ from .consistent_matches import ConsistentMatches
 from .global_refiner import GlobalRefiner
 from .global_retriangulator import GlobalRetriangulator
 from .mapper import GlobalMapper
-from .parameters import GlobalMapperParameters
+from .mapper_parameters import GlobalMapperParameters
 from .positioned_tracks import PositionedTracks
 from .relative_motions import RelativeMotions
 from .rotation_estimate import RotationEstimate

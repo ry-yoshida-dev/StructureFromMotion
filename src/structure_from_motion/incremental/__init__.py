@@ -17,6 +17,7 @@ from .initialization import (
     WeightedInliersInitialPairSelector,
 )
 from .mapper import IncrementalMapper
+from .mapper_parameters import IncrementalMapperParameters
 from .next_view import (
     NextViewMethod,
     NextViewParameters,
@@ -25,7 +26,6 @@ from .next_view import (
     VisiblePointCountNextViewSelector,
     VisiblePointRatioNextViewSelector,
 )
-from .parameters import IncrementalMapperParameters
 from .registration import ImageRegistrar, RegistrationParameters
 
 __all__ = [
