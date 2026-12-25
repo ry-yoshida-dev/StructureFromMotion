@@ -15,11 +15,10 @@ Pytest suite for the `structure_from_motion` package. Synthetic scenes with know
 | [point_layout.py](point_layout.py) | `PointLayout`: volume or plane |
 | [lens.py](lens.py) | `Lens`: pinhole, radial-tangential, or fisheye cameras |
 | [axis_rotation.py](axis_rotation.py) | `AxisRotation`: rotations about a coordinate axis to perturb poses |
-| [alignment.py](alignment.py) | `SimilarityAlignment`: Umeyama alignment of a model to the truth |
 | [ring_scene.py](ring_scene.py) | `RingScene`: a ring of cameras with short tracks and a given focal length, or around a half-turn symmetric scene with wrong pairs |
 | [pose_consistency.py](pose_consistency.py) | `PoseConsistency`: agreement of a model's rotations with the relative poses of its pairs |
 | [scenarios.py](scenarios.py) | `Scenario`: the end-to-end scenes with the accuracy they must reach, shared by both mappers, and degenerate inputs |
-| [accuracy.py](accuracy.py) | `Accuracy`: rotation, center, and point errors of an aligned model |
+| [accuracy.py](accuracy.py) | `Accuracy`: rotation, center, and point errors of a model aligned to the truth by MultiViewGeometry's similarity alignment |
 | [test_features.py](test_features.py) | Input validation, keypoint tables, rays, and angular resolution |
 | [test_consensus.py](test_consensus.py) | Evaluators, sampling, iteration caps, and runners of the consensus settings |
 | [test_two_view.py](test_two_view.py) | Relative poses, inlier matches, calibrated, planar, panoramic, and degenerate configurations, and the resolution of planar ambiguities by loops and plane normals |

@@ -5,10 +5,14 @@ from typing import cast
 
 import numpy as np
 from array_type import Float64Array
+from multi_view_geometry import (
+    AlignmentConstraints,
+    ClosedFormSimilarityEstimator,
+    PointCorrespondences,
+)
 
 from structure_from_motion import ReconstructedModel
 
-from .alignment import SimilarityAlignment
 from .synthetic_scene import SyntheticScene
 
 
@@ -17,7 +21,8 @@ class Accuracy:
     """
     Errors of a model against the ground truth after similarity alignment.
 
-    The alignment is fitted to the camera centers and the points together.
+    The alignment is fitted to the camera centers and the points together by
+    Umeyama's method.
 
     Attributes
     ----------
@@ -48,9 +53,12 @@ class Accuracy:
         # about a straight camera path, such as forward motion, poorly determined.
         true_points = cls._true_points(model, scene)
         is_known = np.all(np.isfinite(true_points), axis=1)
-        alignment = SimilarityAlignment.fit(
-            np.concatenate([model.camera_centers, model.points[is_known]]),
-            np.concatenate([true_centers, true_points[is_known]]),
+        alignment = ClosedFormSimilarityEstimator().solve(
+            PointCorrespondences.unweighted(
+                np.concatenate([model.camera_centers, model.points[is_known]]),
+                np.concatenate([true_centers, true_points[is_known]]),
+            ),
+            AlignmentConstraints(),
         )
         spread = np.linalg.norm(true_centers - np.mean(true_centers, axis=0), axis=1)
         extent = float(np.max(spread))
