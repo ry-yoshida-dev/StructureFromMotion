@@ -114,7 +114,12 @@ class GlobalMapper(Mapper):
         minimum_size = self.minimum_kept_size(self.minimum_model_size, image_count)
         models: list[ReconstructedModel] = []
         for images in positioned.component_images(2):
-            if len(models) == self.max_model_count:
+            # As the incremental mapper, the first model is kept whatever its
+            # size; the components come largest first, so after it none that
+            # is already too small can give a model.
+            if len(models) == self.max_model_count or (
+                models and len(images) < minimum_size
+            ):
                 break
             is_available = np.zeros(image_count, dtype=np.bool_)
             is_available[images] = True
@@ -124,7 +129,6 @@ class GlobalMapper(Mapper):
             self.refiner.refine(state, timer)
             with timer.measure(MappingStage.FILTERING):
                 _ = self.image_filter.filter(state, is_final=True)
-            # As the incremental mapper, the first model is kept whatever its size.
             if state.registered_count >= (minimum_size if models else 2):
                 models.append(ModelExport.of(state))
         models.sort(key=lambda model: -model.image_count)
