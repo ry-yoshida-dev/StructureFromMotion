@@ -8,6 +8,7 @@ from typing import cast, override
 import numpy as np
 import pytest
 from array_type import BoolArray, Float64Array
+from multi_view_geometry import GlobalPositioningParameters, RandomPositionInitializer
 from view_graph import ImagePair, ViewGraph
 
 from structure_from_motion import (
@@ -100,6 +101,21 @@ def test_degenerate_inputs_give_no_model(name: str) -> None:
     result = StructureFromMotionPipeline(GLOBAL).reconstruct(degenerate_inputs()[name])
     assert result.models == ()
     assert result.registration_ratio == 0.0
+
+
+def test_a_random_positioning_start_draws_from_the_pipeline_seed() -> None:
+    random_start = GlobalMapperParameters(
+        positioning=GlobalPositioningParameters(initializer=RandomPositionInitializer())
+    )
+    mapper = random_start.build_mapper(7)
+    assert isinstance(mapper, GlobalMapper)
+    initializer = mapper.track_positioner.positioning.initializer
+    assert isinstance(initializer, RandomPositionInitializer)
+    assert initializer.seed == 7
+    linear = GlobalMapperParameters()
+    mapper = linear.build_mapper(7)
+    assert isinstance(mapper, GlobalMapper)
+    assert mapper.track_positioner.positioning is linear.positioning
 
 
 def test_deviations_from_glomap_are_the_measured_ones() -> None:

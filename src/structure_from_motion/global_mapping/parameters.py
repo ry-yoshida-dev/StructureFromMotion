@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 from typing import override
 
 from bundle_adjustment import BundleAdjuster, HuberLoss
-from multi_view_geometry import GlobalPositioningParameters, RotationAveragingParameters
+from multi_view_geometry import (
+    GlobalPositioningParameters,
+    RandomPositionInitializer,
+    RotationAveragingParameters,
+)
 
 from ..mapper import Mapper
 from ..mapper_parameters import MapperParameters
@@ -73,7 +78,8 @@ class GlobalMapperParameters(MapperParameters):
         Settings of global positioning; the defaults position cameras and points
         jointly with a Huber loss of 0.1, as GLOMAP does, but from the linear
         start rather than GLOMAP's random one (see
-        :class:`GlobalPositioningParameters`).
+        :class:`GlobalPositioningParameters`); a random start draws from the
+        pipeline's seed.
     max_angle_error : float, default radians(1)
         Largest angle between an observation's ray and its positioned point,
         GLOMAP's ``max_angle_error``.
@@ -166,9 +172,20 @@ class GlobalMapperParameters(MapperParameters):
         """
         Return a global mapper with these settings.
 
-        Global mapping makes no random choice beyond those of its solvers,
-        which have their own seeds, so ``seed`` is unused.
+        The only random choice of global mapping is the random start of
+        global positioning, GLOMAP's: when ``positioning`` uses a
+        :class:`RandomPositionInitializer`, it draws from ``seed`` in place of
+        its own. The default linear start draws nothing.
         """
+        positioning = self.positioning
+        match positioning.initializer:
+            case RandomPositionInitializer() as initializer:
+                positioning = dataclasses.replace(
+                    positioning,
+                    initializer=dataclasses.replace(initializer, seed=seed),
+                )
+            case _:
+                pass
         return GlobalMapper(
             view_graph_calibrator=self.view_graph_calibration,
             rotation_estimator=GlobalRotationEstimator(
@@ -182,7 +199,7 @@ class GlobalMapperParameters(MapperParameters):
                 minimum_inlier_count=self.minimum_inlier_count,
             ),
             track_positioner=TrackPositioner(
-                positioning=self.positioning,
+                positioning=positioning,
                 max_angle_error=self.max_angle_error,
                 uncalibrated_angle_factor=self.uncalibrated_angle_factor,
                 max_track_length=self.max_track_length,
