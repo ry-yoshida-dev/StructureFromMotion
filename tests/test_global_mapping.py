@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from typing import cast
+from dataclasses import dataclass, field
+from typing import cast, override
 
 import numpy as np
 import pytest
@@ -22,6 +23,7 @@ from structure_from_motion import (
     MappingStage,
     ModelAdjuster,
     ModelState,
+    ObservationFilter,
     RelativeMotions,
     StageTimer,
     StructureFromMotionParameters,
@@ -33,6 +35,7 @@ from structure_from_motion import (
 
 from .accuracy import Accuracy
 from .camera_layout import CameraLayout
+from .conftest import true_state
 from .point_layout import PointLayout
 from .pose_consistency import PoseConsistency
 from .ring_scene import RingScene
@@ -127,6 +130,10 @@ def test_defaults_follow_glomap() -> None:
     assert calibration.calibrator.max_change_ratio == 10.0
     assert calibration.calibrator.max_residual == 2.0
     assert parameters.filtering.minimum_triangulation_angle == math.radians(1.0)
+    triangulation = parameters.triangulation
+    assert triangulation.continuation_max_error_pixels == 15.0
+    assert triangulation.retriangulation_max_error_pixels == 15.0
+    assert triangulation.minimum_triangulation_angle == math.radians(1.0)
     assert parameters.adjustment_round_count == 3
     assert parameters.retriangulation_count == 1
     assert parameters.initial_error_scale == 10.0
@@ -349,6 +356,55 @@ def test_rotation_angles_are_measured() -> None:
         ]
     )
     assert math.isclose(AgreeingPairs.angle(turn, np.eye(3)), angle, rel_tol=1e-12)
+
+
+@dataclass(frozen=True)
+class _SpoilingAdjuster(ModelAdjuster):
+    """An adjuster that moves nothing but spoils ``tracks`` on its first call."""
+
+    tracks: tuple[int, ...] = ()
+    point_counts: list[int] = field(default_factory=list)
+
+    @override
+    def adjust_global(self, state: ModelState) -> None:
+        if not self.point_counts:
+            state.set_points(
+                np.array(self.tracks, dtype=np.int64),
+                np.full((len(self.tracks), 3), np.nan),
+            )
+        self.point_counts.append(state.point_count)
+
+
+@pytest.mark.parametrize(("spoiled", "adjustment_count"), [(0, 3), (1, 3), (2, 4)])
+def test_the_refiner_adjusts_again_while_the_filters_change_tracks(
+    scene: SyntheticScene,
+    graph: CorrespondenceGraph,
+    spoiled: int,
+    adjustment_count: int,
+) -> None:
+    # GLOMAP counts the tracks a filter changes: a spoiled point loses every
+    # observation but counts once, so one is within 1.5 tracks and two are not.
+    state = true_state(scene, graph, list(range(graph.image_count)))
+    _ = TrackTriangulator().create_points(
+        state, np.arange(graph.observations.track_count), 4.0
+    )
+    filtering = FilterParameters()
+    _ = ObservationFilter(filtering).filter(state)
+    tracks = np.flatnonzero(state.is_triangulated)[:spoiled]
+    adjuster = _SpoilingAdjuster(tracks=tuple(cast(list[int], tracks.tolist())))
+    refiner = GlobalRefiner(
+        adjuster=adjuster,
+        triangulator=TrackTriangulator(),
+        filtering=filtering,
+        round_count=3,
+        retriangulation_count=1,
+        initial_error_scale=10.0,
+        stable_change_ratio=1.5 / state.point_count,
+    )
+    refiner.refine(state, StageTimer())
+    # Each retriangulation round adjusts twice after the adjustment rounds.
+    assert len(adjuster.point_counts) == adjustment_count
+    assert np.all(~state.is_triangulated[tracks])
 
 
 def test_settings_are_validated() -> None:

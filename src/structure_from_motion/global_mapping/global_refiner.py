@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
+from array_type import BoolArray
 
 from ..reconstruction.adjustment import ModelAdjuster
 from ..reconstruction.filtering import FilterParameters, ObservationFilter
@@ -21,10 +23,12 @@ class GlobalRefiner:
     ``initial_error_scale`` times the reprojection threshold, and by the
     triangulation angle. Then each round adjusts the whole model and filters
     at a threshold that tightens from ``max(3 − round, 1)`` times the
-    reprojection threshold to the threshold itself; while a filter changes at
-    most ``stable_change_ratio`` of the observations, the next, tighter filter
-    runs without a new adjustment, and when the tightest filter changes that
-    little the rounds stop. Then, ``retriangulation_count`` times, the tracks
+    reprojection threshold to the threshold itself; while the filters since the
+    last adjustment have changed at most ``stable_change_ratio`` of the
+    tracks, the next, tighter filter runs without a new adjustment, and when
+    the tightest filter changes that few the rounds stop. A track counts as
+    changed when it loses an observation, as in GLOMAP's
+    ``FilterTracksByReprojection``. Then, ``retriangulation_count`` times, the tracks
     are completed and re-triangulated, the model adjusted, filtered at the
     threshold, and adjusted again, and finally filtered at the threshold
     (GLOMAP's ``GlobalMapper::Solve``, steps 6 and 7).
@@ -54,7 +58,7 @@ class GlobalRefiner:
         Multiple of the reprojection threshold of the filter before the first
         adjustment.
     stable_change_ratio : float
-        Fraction of the observations a filter may change for the model to count
+        Fraction of the tracks the filters may change for the model to count
         as stable.
 
     Raises
@@ -108,13 +112,16 @@ class GlobalRefiner:
         while round_index < self.round_count:
             with timer.measure(MappingStage.GLOBAL_ADJUSTMENT):
                 self.adjuster.adjust_global(state)
-            changed = 0
+            track_count = state.point_count
+            changed: set[int] = set()
             is_stable = True
             while round_index < self.round_count:
                 scale = float(max(3 - round_index, 1))
+                was_used = state.is_used.copy()
                 with timer.measure(MappingStage.FILTERING):
-                    changed += self.filter(scale).filter(state)
-                if changed > self.stable_change_ratio * self._used_count(state):
+                    _ = self.filter(scale).filter(state)
+                changed.update(self._changed_tracks(state, was_used))
+                if len(changed) > self.stable_change_ratio * track_count:
                     is_stable = False
                     break
                 round_index += 1
@@ -146,5 +153,8 @@ class GlobalRefiner:
         )
 
     @staticmethod
-    def _used_count(state: ModelState) -> int:
-        return int(np.count_nonzero(state.is_used))
+    def _changed_tracks(state: ModelState, was_used: BoolArray) -> list[int]:
+        """Return the tracks that lost an observation since ``was_used``."""
+        is_dropped = was_used & ~state.is_used
+        tracks = state.graph.observations.track_indices[is_dropped]
+        return cast(list[int], np.unique(tracks).tolist())

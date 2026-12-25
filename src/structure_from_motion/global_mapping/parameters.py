@@ -26,6 +26,15 @@ def _adjustment() -> AdjustmentParameters:
     )
 
 
+def _triangulation() -> TriangulationParameters:
+    return TriangulationParameters(
+        creation_max_error_pixels=15.0,
+        continuation_max_error_pixels=15.0,
+        retriangulation_max_error_pixels=15.0,
+        minimum_triangulation_angle=math.radians(1.0),
+    )
+
+
 def _filtering() -> FilterParameters:
     return FilterParameters(minimum_triangulation_angle=math.radians(1.0))
 
@@ -81,7 +90,12 @@ class GlobalMapperParameters(MapperParameters):
         (``max_num_iterations``), with the intrinsic refinement of the
         incremental mapper.
     triangulation : TriangulationParameters, optional
-        Completion and re-triangulation of tracks.
+        Completion and re-triangulation of tracks; the reprojection thresholds
+        default to GLOMAP's ``tri_complete_max_reproj_error`` and
+        ``tri_merge_max_reproj_error`` of 15 pixels and the minimum angle to
+        its ``tri_min_angle`` of 1 degree (``TriangulatorOptions``), and the
+        adjustment and filter that follow apply the tighter threshold of
+        ``filtering``.
     filtering : FilterParameters, optional
         Checks of observations, points, and images; the minimum triangulation
         angle defaults to GLOMAP's ``min_triangulation_angle`` of 1 degree and
@@ -96,8 +110,8 @@ class GlobalMapperParameters(MapperParameters):
         Multiple of the reprojection threshold of the filter right after
         positioning; GLOMAP uses 10.
     stable_change_ratio : float, default 0.001
-        Fraction of the observations a filter may change for the adjustment
-        rounds to stop; GLOMAP stops below 0.1 percent of the tracks.
+        Fraction of the tracks the filters may change for the adjustment
+        rounds to stop, GLOMAP's 0.1 percent.
     minimum_model_size : int, default 10
         Fewest images of a kept model other than the first, as for the
         incremental mapper.
@@ -128,9 +142,7 @@ class GlobalMapperParameters(MapperParameters):
     uncalibrated_angle_factor: float = 2.0
     max_track_length: int = 25
     adjustment: AdjustmentParameters = field(default_factory=_adjustment)
-    triangulation: TriangulationParameters = field(
-        default_factory=TriangulationParameters
-    )
+    triangulation: TriangulationParameters = field(default_factory=_triangulation)
     filtering: FilterParameters = field(default_factory=_filtering)
     adjustment_round_count: int = 3
     retriangulation_count: int = 1
