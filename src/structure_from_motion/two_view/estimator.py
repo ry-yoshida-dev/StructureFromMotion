@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 from typing import cast
@@ -85,6 +86,7 @@ class TwoViewEstimator:
         offsets = cast(list[int], keypoints.offsets.tolist())
         image_resolutions = cast(list[float], resolutions.tolist())
         matches: list[IndexArray] = []
+        match_counts: list[int] = []
         tasks: list[tuple[Float64Array, Float64Array, float, Float64Array | None]] = []
         for pair in images.matches.pairs:
             # Repeated matches would count twice as inliers: keep the first of each.
@@ -110,6 +112,7 @@ class TwoViewEstimator:
                 else None
             )
             matches.append(usable)
+            match_counts.append(len(rows))
             tasks.append(
                 (
                     rays[offsets[pair.first_image] + pair.matches[usable, 0]],
@@ -120,8 +123,8 @@ class TwoViewEstimator:
             )
         results = self.parameters.execution.map(self._verify_task, tasks)
         pairs: list[ImagePair[TwoViewGeometry]] = []
-        for pair, usable, (geometry, inliers) in zip(
-            images.matches.pairs, matches, results, strict=True
+        for pair, usable, match_count, (geometry, inliers) in zip(
+            images.matches.pairs, matches, match_counts, results, strict=True
         ):
             kept = usable[inliers]
             pairs.append(
@@ -129,7 +132,7 @@ class TwoViewEstimator:
                     pair.first_image,
                     pair.second_image,
                     pair.matches[kept],
-                    geometry,
+                    dataclasses.replace(geometry, match_count=match_count),
                     pair.match_scores[kept] if pair.match_scores is not None else None,
                 )
             )

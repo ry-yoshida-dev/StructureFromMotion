@@ -69,6 +69,9 @@ class GlobalMapper(Mapper):
         Checks of the images of a refined model.
     minimum_inlier_count : int
         Fewest inlier matches of a pair used for rotations.
+    minimum_inlier_ratio : float
+        Smallest fraction of its putative matches that the inliers of a pair
+        used for rotations make up.
     minimum_model_size : int
         Fewest images of a kept model other than the first, lowered to half the
         images of the graph when that is fewer, but not below 2.
@@ -78,8 +81,8 @@ class GlobalMapper(Mapper):
     Raises
     ------
     ValueError
-        If the inlier count is negative, the minimum model size less than 2, or
-        the model count not positive.
+        If the inlier count is negative, the inlier ratio outside [0, 1], the
+        minimum model size less than 2, or the model count not positive.
     """
 
     view_graph_calibrator: ViewGraphCalibrator | None
@@ -90,6 +93,7 @@ class GlobalMapper(Mapper):
     retriangulator: GlobalRetriangulator
     image_filter: ImageFilter
     minimum_inlier_count: int
+    minimum_inlier_ratio: float
     minimum_model_size: int
     max_model_count: int
 
@@ -98,6 +102,10 @@ class GlobalMapper(Mapper):
         if self.minimum_inlier_count < 0:
             raise ValueError(
                 f"Invalid minimum inlier count: must not be negative, got {self.minimum_inlier_count}."
+            )
+        if not 0.0 <= self.minimum_inlier_ratio <= 1.0:
+            raise ValueError(
+                f"Invalid minimum inlier ratio: must lie in [0, 1], got {self.minimum_inlier_ratio}."
             )
         if self.minimum_model_size < 2:
             raise ValueError(
@@ -123,7 +131,9 @@ class GlobalMapper(Mapper):
         if self.view_graph_calibrator is not None:
             with timer.measure(MappingStage.VIEW_GRAPH_CALIBRATION):
                 graph = self.view_graph_calibrator.calibrate(graph)
-        motions = RelativeMotions.of(graph, self.minimum_inlier_count)
+        motions = RelativeMotions.of(
+            graph, self.minimum_inlier_count, self.minimum_inlier_ratio
+        )
         with timer.measure(MappingStage.ROTATION_AVERAGING):
             estimate = self.rotation_estimator.estimate(motions, image_count)
             is_trusted = self.agreeing_pairs.mask(graph, motions, estimate)

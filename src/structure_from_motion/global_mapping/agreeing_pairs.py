@@ -34,10 +34,14 @@ class AgreeingPairs:
         the averaged rotations imply.
     minimum_inlier_count : int
         Fewest inlier matches of a trusted planar pair, as of the motions.
+    minimum_inlier_ratio : float, default 0.0
+        Smallest fraction of its putative matches that a trusted planar pair's
+        inliers make up, as of the motions.
     """
 
     max_rotation_error: float
     minimum_inlier_count: int
+    minimum_inlier_ratio: float = 0.0
 
     def mask(
         self,
@@ -68,6 +72,7 @@ class AgreeingPairs:
                 is_trusted[index]
                 or not geometry.is_ambiguous
                 or geometry.inlier_count < self.minimum_inlier_count
+                or geometry.inlier_ratio < self.minimum_inlier_ratio
                 or components[first] < 0
                 or components[first] != components[second]
             ):

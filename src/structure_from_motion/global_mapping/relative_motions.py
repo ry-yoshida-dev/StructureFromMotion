@@ -49,7 +49,10 @@ class RelativeMotions:
 
     @classmethod
     def of(
-        cls, graph: CorrespondenceGraph, minimum_inlier_count: int
+        cls,
+        graph: CorrespondenceGraph,
+        minimum_inlier_count: int,
+        minimum_inlier_ratio: float = 0.0,
     ) -> RelativeMotions:
         """
         Collect the motions of the pairs of ``graph`` with enough inliers.
@@ -60,6 +63,10 @@ class RelativeMotions:
             Verified pairs with their two-view geometries.
         minimum_inlier_count : int
             Fewest inlier matches of a used pair, GLOMAP's ``min_inlier_num``.
+        minimum_inlier_ratio : float, default 0.0
+            Smallest fraction of its putative matches that a used pair's inliers
+            make up, GLOMAP's ``min_inlier_ratio``; pairs whose matches were not
+            recorded pass.
         """
         indices: list[int] = []
         rotations: list[Float64Array] = []
@@ -73,6 +80,7 @@ class RelativeMotions:
                 pose is None
                 or not geometry.is_pose_resolved
                 or geometry.inlier_count < minimum_inlier_count
+                or geometry.inlier_ratio < minimum_inlier_ratio
             ):
                 continue
             indices.append(index)

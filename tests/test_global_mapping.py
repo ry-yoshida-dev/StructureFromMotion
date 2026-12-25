@@ -146,6 +146,7 @@ def test_defaults_follow_glomap() -> None:
     assert parameters.rotation_round_count == 2
     assert not parameters.is_rotation_weighted
     assert parameters.minimum_inlier_count == 30
+    assert parameters.minimum_inlier_ratio == 0.25
     assert parameters.max_angle_error == math.radians(1.0)
     assert parameters.uncalibrated_angle_factor == 2.0
     calibration = parameters.view_graph_calibration
@@ -430,6 +431,26 @@ def test_every_image_keeps_its_floor_of_observations(
         assert np.sum(shares) < 60 * graph.image_count + 2 * len(lengths)
 
 
+def test_pairs_below_the_inlier_ratio_give_no_motion(
+    scene: SyntheticScene, graph: CorrespondenceGraph
+) -> None:
+    # Verification records the distinct putative matches of each pair, from
+    # which GLOMAP's inlier ratio is taken.
+    for putative, verified in zip(
+        scene.images.matches.pairs, graph.view_graph.pairs, strict=True
+    ):
+        distinct = len(np.unique(putative.matches, axis=0))
+        assert verified.geometry.match_count == distinct
+        assert verified.geometry.inlier_ratio == verified.match_count / distinct
+    ratios = [pair.geometry.inlier_ratio for pair in graph.view_graph.pairs]
+    threshold = float(np.median(ratios))
+    every = RelativeMotions.of(graph, 30)
+    kept = RelativeMotions.of(graph, 30, threshold)
+    assert 0 < kept.count < every.count
+    for index in cast(list[int], kept.pair_indices.tolist()):
+        assert ratios[index] >= threshold
+
+
 def test_rotation_angles_are_measured() -> None:
     angle = 0.3
     turn = np.array(
@@ -559,6 +580,8 @@ def test_settings_are_validated() -> None:
             FilterParameters(),
             refinement_change_ratio=0.0,
         )
+    with pytest.raises(ValueError, match="minimum inlier ratio"):
+        _ = GlobalMapperParameters(minimum_inlier_ratio=1.5)
     with pytest.raises(ValueError, match="minimum model size"):
         _ = GlobalMapperParameters(minimum_model_size=1)
     with pytest.raises(ValueError, match="max rotation error"):

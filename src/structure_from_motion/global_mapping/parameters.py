@@ -74,10 +74,12 @@ class GlobalMapperParameters(MapperParameters):
         GLOMAP's ``use_weight``.
     minimum_inlier_count : int, default 30
         Fewest inlier matches of a pair used for rotations, GLOMAP's
-        ``min_inlier_num``. GLOMAP's ``min_inlier_ratio`` of 0.25 of the
-        putative matches is not applied here, since the verified pairs keep
-        only their inliers; ``TwoViewParameters.minimum_inlier_ratio`` applies
-        it at verification, to either mapper.
+        ``min_inlier_num``.
+    minimum_inlier_ratio : float, default 0.25
+        Smallest fraction of its putative matches that the inliers of a pair
+        used for rotations and tracks make up, GLOMAP's ``min_inlier_ratio``.
+        The incremental mapper keeps COLMAP's behaviour, which applies no
+        ratio by default (``TwoViewParameters.minimum_inlier_ratio``).
     positioning : GlobalPositioningParameters, optional
         Settings of global positioning; the defaults position cameras and points
         jointly with a Huber loss of 0.1, as GLOMAP does, but from the linear
@@ -159,6 +161,7 @@ class GlobalMapperParameters(MapperParameters):
     rotation_round_count: int = 2
     is_rotation_weighted: bool = False
     minimum_inlier_count: int = 30
+    minimum_inlier_ratio: float = 0.25
     positioning: GlobalPositioningParameters = field(
         default_factory=GlobalPositioningParameters
     )
@@ -213,6 +216,7 @@ class GlobalMapperParameters(MapperParameters):
             agreeing_pairs=AgreeingPairs(
                 max_rotation_error=self.max_rotation_error,
                 minimum_inlier_count=self.minimum_inlier_count,
+                minimum_inlier_ratio=self.minimum_inlier_ratio,
             ),
             track_positioner=TrackPositioner(
                 positioning=positioning,
@@ -242,6 +246,7 @@ class GlobalMapperParameters(MapperParameters):
             ),
             image_filter=ImageFilter(parameters=self.filtering),
             minimum_inlier_count=self.minimum_inlier_count,
+            minimum_inlier_ratio=self.minimum_inlier_ratio,
             minimum_model_size=self.minimum_model_size,
             max_model_count=self.max_model_count,
         )

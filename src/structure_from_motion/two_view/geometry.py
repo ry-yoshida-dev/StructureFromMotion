@@ -54,6 +54,9 @@ class TwoViewGeometry:
         the selected poses of the other pairs, as :class:`PlanarAmbiguityResolver`
         measures it; infinite until measured or when no other pair gives
         evidence. It bounds how well a resolved pair agrees with the graph.
+    match_count : int, default 0
+        Number of distinct putative matches the pair was verified from; zero
+        when not recorded.
 
     Raises
     ------
@@ -73,6 +76,7 @@ class TwoViewGeometry:
     homography_inlier_ratio: float
     baseline_ratio: float
     pose_consistency_error: float = math.inf
+    match_count: int = 0
 
     def __post_init__(self) -> None:
         """Validate the candidates and store them as tuples and a read-only array."""
@@ -122,6 +126,13 @@ class TwoViewGeometry:
             0.0,
             0.0,
         )
+
+    @property
+    def inlier_ratio(self) -> float:
+        """Inliers over putative matches, or 1 when the matches were not recorded."""
+        if self.match_count == 0:
+            return 1.0
+        return self.inlier_count / self.match_count
 
     @property
     def pose(self) -> Pose | None:
