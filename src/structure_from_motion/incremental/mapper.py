@@ -40,6 +40,13 @@ class IncrementalMapper(Mapper):
     scenes give several models. ``IncrementalMapperParameters().build_mapper()``
     builds the mapper with COLMAP's defaults.
 
+    As in COLMAP, the tracks join the matches of every verified pair, so one
+    consistent wrong pair, such as between the two identical sides of a
+    symmetric building, fuses the tracks of both sides; on a ring around a
+    half-turn symmetric scene a single such pair turned the model by 170
+    degrees. The global mapper joins its tracks only from the pairs that agree
+    with the averaged rotations and is unaffected.
+
     Parameters
     ----------
     initializer : ModelInitializer
