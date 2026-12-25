@@ -46,6 +46,9 @@ class GlobalMapper(Mapper):
     ----------
     rotation_estimator : GlobalRotationEstimator
         Rotation averaging and the filtering of disagreeing pairs.
+    agreeing_pairs : AgreeingPairs
+        The pairs trusted after rotation averaging, whose matches support the
+        observations of the models.
     track_positioner : TrackPositioner
         Global positioning and the start of each model.
     refiner : GlobalRefiner
@@ -68,6 +71,7 @@ class GlobalMapper(Mapper):
     """
 
     rotation_estimator: GlobalRotationEstimator
+    agreeing_pairs: AgreeingPairs
     track_positioner: TrackPositioner
     refiner: GlobalRefiner
     image_filter: ImageFilter
@@ -99,9 +103,7 @@ class GlobalMapper(Mapper):
         motions = RelativeMotions.of(graph, self.minimum_inlier_count)
         with timer.measure(MappingStage.ROTATION_AVERAGING):
             estimate = self.rotation_estimator.estimate(motions, image_count)
-            is_trusted = AgreeingPairs(
-                self.rotation_estimator.max_rotation_error, self.minimum_inlier_count
-            ).mask(graph, motions, estimate)
+            is_trusted = self.agreeing_pairs.mask(graph, motions, estimate)
             is_supported = SupportedObservations.mask(graph, is_trusted)
         with timer.measure(MappingStage.GLOBAL_POSITIONING):
             positioned = self.track_positioner.position(

@@ -12,6 +12,7 @@ from ..mapper_parameters import MapperParameters
 from ..reconstruction.adjustment import AdjustmentParameters, ModelAdjuster
 from ..reconstruction.filtering import FilterParameters, ImageFilter
 from ..reconstruction.triangulation import TrackTriangulator, TriangulationParameters
+from .agreeing_pairs import AgreeingPairs
 from .global_refiner import GlobalRefiner
 from .mapper import GlobalMapper
 from .rotation_estimator import GlobalRotationEstimator
@@ -143,6 +144,10 @@ class GlobalMapperParameters(MapperParameters):
                 max_rotation_error=self.max_rotation_error,
                 round_count=self.rotation_round_count,
                 is_weighted=self.is_rotation_weighted,
+            ),
+            agreeing_pairs=AgreeingPairs(
+                max_rotation_error=self.max_rotation_error,
+                minimum_inlier_count=self.minimum_inlier_count,
             ),
             track_positioner=TrackPositioner(
                 positioning=self.positioning,
