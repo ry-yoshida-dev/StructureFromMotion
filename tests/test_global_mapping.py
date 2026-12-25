@@ -7,6 +7,7 @@ from typing import cast
 import numpy as np
 import pytest
 from array_type import Float64Array
+from view_graph import ImagePair, ViewGraph
 
 from structure_from_motion import (
     AgreeingPairs,
@@ -22,6 +23,7 @@ from structure_from_motion import (
     ModelAdjuster,
     ModelState,
     RelativeMotions,
+    StageTimer,
     StructureFromMotionParameters,
     StructureFromMotionPipeline,
     SupportedObservations,
@@ -30,6 +32,8 @@ from structure_from_motion import (
 )
 
 from .accuracy import Accuracy
+from .camera_layout import CameraLayout
+from .point_layout import PointLayout
 from .scenarios import SCENARIOS, degenerate_inputs
 from .scene_generator import SceneGenerator
 from .synthetic_scene import SyntheticScene
@@ -153,6 +157,47 @@ def test_trusted_pairs_support_the_observations(graph: CorrespondenceGraph) -> N
     assert np.all(is_supported)
     none = SupportedObservations.mask(graph, np.zeros_like(is_trusted))
     assert not np.any(none)
+
+
+def test_a_planar_pair_resolved_to_the_wrong_pose_is_trusted_by_its_other() -> None:
+    # On a planar strip the other pairs resolve every planar pair; one pair
+    # resolved to the wrong candidate, 23 degrees off, is dropped by rotation
+    # averaging, and its other candidate, which agrees, makes it trusted.
+    scene = SceneGenerator(
+        image_count=12,
+        point_count=400,
+        camera_layout=CameraLayout.STRIP,
+        point_layout=PointLayout.PLANE,
+        neighbor_count=2,
+    ).generate()
+    graph = StructureFromMotionPipeline().correspondences(scene.images, StageTimer())
+    pairs = list(graph.view_graph.pairs)
+    # A pair in the middle of the strip, whose images have other pairs.
+    index = next(
+        index
+        for index, pair in enumerate(pairs)
+        if pair.first_image == 5 and pair.second_image == 6
+    )
+    assert pairs[index].geometry.is_ambiguous
+    pair = pairs[index]
+    geometry = pair.geometry
+    pairs[index] = ImagePair(
+        pair.first_image,
+        pair.second_image,
+        pair.matches,
+        dataclasses.replace(
+            geometry, selected_pose_index=1 - geometry.selected_pose_index
+        ),
+        pair.match_scores,
+    )
+    wrong = dataclasses.replace(graph, view_graph=ViewGraph(graph.image_count, pairs))
+    motions = RelativeMotions.of(wrong, 30)
+    estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
+    position = int(np.flatnonzero(np.equal(motions.pair_indices, index)).item(0))
+    assert not estimate.is_motion_kept[position]
+    is_trusted = AgreeingPairs(math.radians(10.0), 30).mask(wrong, motions, estimate)
+    assert is_trusted[index]
+    assert np.all(is_trusted)
 
 
 def test_long_tracks_are_subsampled_across_the_images(

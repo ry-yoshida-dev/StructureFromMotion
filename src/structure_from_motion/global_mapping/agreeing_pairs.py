@@ -19,9 +19,11 @@ class AgreeingPairs:
 
     A pair is trusted when its relative rotation agrees with the averaged
     rotations of its images, which belong to one connected component: the
-    motions rotation averaging kept, and planar pairs whose ambiguity the other
-    pairs did not resolve but one of whose two candidate rotations agrees, which
-    rotation averaging thereby resolves. A planar pair whose candidates both
+    motions rotation averaging kept, and planar pairs one of whose two
+    candidate rotations agrees, which rotation averaging thereby resolves.
+    Every planar pair whose motion was not kept is tried: those that the other
+    pairs left ambiguous, and those that they resolved to the wrong candidate,
+    which rotation averaging then dropped. A planar pair whose candidates both
     agree within the threshold, as when the two decompositions differ little,
     is trusted too, since its matches are verified by the homography either way.
 
@@ -58,14 +60,12 @@ class AgreeingPairs:
         view_graph = graph.view_graph
         is_trusted = np.zeros(view_graph.pair_count, dtype=np.bool_)
         is_trusted[motions.pair_indices[estimate.is_motion_kept]] = True
-        is_motion = np.zeros(view_graph.pair_count, dtype=np.bool_)
-        is_motion[motions.pair_indices] = True
         components = estimate.image_components
         for index, pair in enumerate(view_graph.pairs):
             geometry = pair.geometry
             first, second = pair.first_image, pair.second_image
             if (
-                is_motion[index]
+                is_trusted[index]
                 or not geometry.is_ambiguous
                 or geometry.inlier_count < self.minimum_inlier_count
                 or components[first] < 0
