@@ -61,6 +61,10 @@ class GlobalMapperParameters(MapperParameters):
     max_angle_error : float, default radians(1)
         Largest angle between an observation's ray and its positioned point,
         GLOMAP's ``max_angle_error``.
+    max_track_length : int, default 25
+        Most observations of a point in the positioning, a hashed subset of
+        longer tracks; GLOMAP's ``max_num_view_per_track`` of 100 drops longer
+        tracks instead (see :class:`TrackPositioner`).
     adjustment : AdjustmentParameters, optional
         Bundle adjustment; the global adjuster defaults to GLOMAP's Huber loss
         of one standard deviation (``thres_loss_function``) and 200 iterations
@@ -108,6 +112,7 @@ class GlobalMapperParameters(MapperParameters):
         default_factory=GlobalPositioningParameters
     )
     max_angle_error: float = math.radians(1.0)
+    max_track_length: int = 25
     adjustment: AdjustmentParameters = field(default_factory=_adjustment)
     triangulation: TriangulationParameters = field(
         default_factory=TriangulationParameters
@@ -140,7 +145,9 @@ class GlobalMapperParameters(MapperParameters):
                 is_weighted=self.is_rotation_weighted,
             ),
             track_positioner=TrackPositioner(
-                positioning=self.positioning, max_angle_error=self.max_angle_error
+                positioning=self.positioning,
+                max_angle_error=self.max_angle_error,
+                max_track_length=self.max_track_length,
             ),
             refiner=GlobalRefiner(
                 adjuster=ModelAdjuster(parameters=self.adjustment),
