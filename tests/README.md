@@ -27,3 +27,4 @@ Pytest suite for the `structure_from_motion` package. Synthetic scenes with know
 | [test_adjustment.py](test_adjustment.py) | Intrinsic refinement masks and focal length ties, the global schedule, local images, and the gauge |
 | [test_initialization.py](test_initialization.py) | Initial pair orders, rotation loops, trust in planar poses, relaxation, and the start of a model |
 | [test_mapper.py](test_mapper.py) | End-to-end accuracy per scenario, components, determinism, alternative methods, focal refinement, and the result |
+| [test_global_mapping.py](test_global_mapping.py) | Global mapping: accuracy per scenario, components, degenerate inputs, GLOMAP's defaults, rotation filtering, and trusted pairs |

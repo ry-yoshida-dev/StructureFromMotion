@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import dataclasses
+import math
+from typing import cast
+
+import numpy as np
+import pytest
+from array_type import Float64Array
+
+from structure_from_motion import (
+    AgreeingPairs,
+    CorrespondenceGraph,
+    FilterParameters,
+    GlobalMapper,
+    GlobalMapperParameters,
+    GlobalRefiner,
+    GlobalRotationEstimator,
+    IncrementalMapperParameters,
+    MapperMethod,
+    MappingStage,
+    ModelAdjuster,
+    RelativeMotions,
+    StructureFromMotionParameters,
+    StructureFromMotionPipeline,
+    SupportedObservations,
+    TrackPositioner,
+    TrackTriangulator,
+)
+
+from .accuracy import Accuracy
+from .scene_generator import SceneGenerator
+from .synthetic_scene import SyntheticScene
+from .test_mapper import SCENARIOS, degenerate_inputs
+
+GLOBAL = StructureFromMotionParameters(mapper=MapperMethod.GLOBAL.build())
+
+
+@pytest.mark.parametrize("name", list(SCENARIOS))
+def test_scenario_accuracy(name: str) -> None:
+    # The thresholds of the incremental mapper; measured, the global mapper is
+    # within 30 percent of its errors on every scenario.
+    scenario = SCENARIOS[name]
+    scene = scenario.generator.generate()
+    result = StructureFromMotionPipeline(GLOBAL).reconstruct(scene.images)
+    assert result.registration_ratio == 1.0
+    assert len(result.models) == 1
+    model = result.models[0]
+    accuracy = Accuracy.of(model, scene)
+    assert accuracy.max_rotation_error_degrees < scenario.max_rotation_error_degrees
+    assert accuracy.max_center_error < scenario.max_center_error
+    assert model.mean_reprojection_error < scenario.max_reprojection_error
+    assert model.point_count > 0.5 * scenario.generator.point_count
+    assert result.timings.of(MappingStage.ROTATION_AVERAGING) > 0.0
+    assert result.timings.of(MappingStage.GLOBAL_POSITIONING) > 0.0
+    assert result.timings.of(MappingStage.REGISTRATION) == 0.0
+
+
+def test_disconnected_components_give_one_model_each() -> None:
+    scene = SceneGenerator(
+        image_count=24, point_count=600, component_count=3
+    ).generate()
+    parameters = StructureFromMotionParameters(
+        mapper=GlobalMapperParameters(minimum_model_size=8)
+    )
+    result = StructureFromMotionPipeline(parameters).reconstruct(scene.images)
+    assert [model.image_count for model in result.models] == [8, 8, 8]
+    for index, model in enumerate(result.models):
+        assert len(np.unique(scene.image_components[model.image_indices])) == 1
+        assert np.all(np.equal(result.image_models[model.image_indices], index))
+        accuracy = Accuracy.of(model, scene)
+        assert accuracy.max_rotation_error_degrees < 0.1
+        assert accuracy.max_center_error < 2e-3
+
+
+def test_the_model_count_is_limited() -> None:
+    scene = SceneGenerator(
+        image_count=24, point_count=600, component_count=3
+    ).generate()
+    parameters = StructureFromMotionParameters(
+        mapper=GlobalMapperParameters(minimum_model_size=8, max_model_count=1)
+    )
+    result = StructureFromMotionPipeline(parameters).reconstruct(scene.images)
+    assert len(result.models) == 1
+    assert result.registered_image_count == 8
+
+
+@pytest.mark.parametrize("name", list(degenerate_inputs()))
+def testdegenerate_inputs_give_no_model(name: str) -> None:
+    result = StructureFromMotionPipeline(GLOBAL).reconstruct(degenerate_inputs()[name])
+    assert result.models == ()
+    assert result.registration_ratio == 0.0
+
+
+def test_the_method_builds_each_mapper() -> None:
+    assert isinstance(MapperMethod.INCREMENTAL.build(), IncrementalMapperParameters)
+    assert isinstance(MapperMethod.GLOBAL.build().build_mapper(0), GlobalMapper)
+    assert isinstance(
+        StructureFromMotionParameters().mapper, IncrementalMapperParameters
+    )
+
+
+def test_defaults_follow_glomap() -> None:
+    parameters = GlobalMapperParameters()
+    assert parameters.max_rotation_error == math.radians(10.0)
+    assert parameters.rotation_round_count == 2
+    assert not parameters.is_rotation_weighted
+    assert parameters.minimum_inlier_count == 30
+    assert parameters.max_angle_error == math.radians(1.0)
+    assert parameters.filtering.minimum_triangulation_angle == math.radians(1.0)
+    assert parameters.adjustment_round_count == 3
+    assert parameters.retriangulation_count == 1
+    assert parameters.initial_error_scale == 10.0
+    assert parameters.stable_change_ratio == 0.001
+    assert parameters.adjustment.global_adjuster.max_iterations == 200
+
+
+def test_rotation_averaging_drops_a_wrong_motion(
+    scene: SyntheticScene, graph: CorrespondenceGraph
+) -> None:
+    motions = RelativeMotions.of(graph, 30)
+    rotations = motions.rotations.copy()
+    angle = math.radians(40.0)
+    turn = np.array(
+        [
+            [math.cos(angle), -math.sin(angle), 0.0],
+            [math.sin(angle), math.cos(angle), 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+    rotations[0] = turn @ rotations[0]
+    corrupted = dataclasses.replace(motions, rotations=rotations)
+    estimate = GlobalRotationEstimator().estimate(corrupted, graph.image_count)
+    assert not estimate.is_motion_kept[0]
+    assert np.all(estimate.is_motion_kept[1:])
+    assert estimate.component_count == 1
+    relative = cast(
+        list[Float64Array],
+        list(np.swapaxes(scene.rotations, -1, -2) @ estimate.rotations),
+    )
+    errors = [AgreeingPairs.angle(rotation, relative[0]) for rotation in relative]
+    assert math.degrees(max(errors)) < 0.1
+
+
+def test_trusted_pairs_support_the_observations(graph: CorrespondenceGraph) -> None:
+    motions = RelativeMotions.of(graph, 30)
+    estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
+    is_trusted = AgreeingPairs(math.radians(10.0), 30).mask(graph, motions, estimate)
+    assert np.all(is_trusted[motions.pair_indices])
+    is_supported = SupportedObservations.mask(graph, is_trusted)
+    assert np.all(is_supported)
+    none = SupportedObservations.mask(graph, np.zeros_like(is_trusted))
+    assert not np.any(none)
+
+
+def test_rotation_angles_are_measured() -> None:
+    angle = 0.3
+    turn = np.array(
+        [
+            [1.0, 0.0, 0.0],
+            [0.0, math.cos(angle), -math.sin(angle)],
+            [0.0, math.sin(angle), math.cos(angle)],
+        ]
+    )
+    assert math.isclose(AgreeingPairs.angle(turn, np.eye(3)), angle, rel_tol=1e-12)
+
+
+def test_settings_are_validated() -> None:
+    with pytest.raises(ValueError, match="max angle error"):
+        _ = TrackPositioner(max_angle_error=0.0)
+    with pytest.raises(ValueError, match="round count"):
+        _ = GlobalRefiner(
+            ModelAdjuster(), TrackTriangulator(), FilterParameters(), 0, 1, 10.0, 1e-3
+        )
+    with pytest.raises(ValueError, match="stable change ratio"):
+        _ = GlobalRefiner(
+            ModelAdjuster(), TrackTriangulator(), FilterParameters(), 3, 1, 10.0, 0.0
+        )
+    with pytest.raises(ValueError, match="minimum model size"):
+        _ = GlobalMapperParameters(minimum_model_size=1)
+    with pytest.raises(ValueError, match="max rotation error"):
+        _ = GlobalMapperParameters(max_rotation_error=-1.0)

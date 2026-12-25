@@ -400,7 +400,7 @@ def test_duplicate_matches_change_nothing(small_scene: SyntheticScene) -> None:
     assert np.array_equal(model.points, original.points)
 
 
-def _degenerate_inputs() -> dict[str, MatchedImages]:
+def degenerate_inputs() -> dict[str, MatchedImages]:
     intrinsic = SingleIntrinsic(
         camera_model=PinholeCameraModel.create(fx=700.0, fy=700.0, cx=512.0, cy=384.0),
         image_size=np.array([1024, 768]),
@@ -452,9 +452,9 @@ def _degenerate_inputs() -> dict[str, MatchedImages]:
     }
 
 
-@pytest.mark.parametrize("name", list(_degenerate_inputs()))
-def test_degenerate_inputs_give_no_model(name: str) -> None:
-    images = _degenerate_inputs()[name]
+@pytest.mark.parametrize("name", list(degenerate_inputs()))
+def testdegenerate_inputs_give_no_model(name: str) -> None:
+    images = degenerate_inputs()[name]
     result = StructureFromMotionPipeline().reconstruct(images)
     assert result.models == ()
     assert np.all(np.equal(result.image_models, -1))

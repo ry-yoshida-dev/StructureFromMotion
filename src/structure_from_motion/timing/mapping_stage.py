@@ -27,6 +27,12 @@ class MappingStage(Enum):
         Bundle adjustment of whole models.
     FILTERING : MappingStage
         Removal of observations and points that fail their checks.
+    ROTATION_AVERAGING : MappingStage
+        Averaging of the relative rotations and the selection of the pairs that
+        agree, in global mapping.
+    GLOBAL_POSITIONING : MappingStage
+        Positioning of the cameras and points from rotated rays, and the start of
+        each model from it, in global mapping.
     """
 
     TWO_VIEW_ESTIMATION = "two_view_estimation"
@@ -38,3 +44,5 @@ class MappingStage(Enum):
     LOCAL_ADJUSTMENT = "local_adjustment"
     GLOBAL_ADJUSTMENT = "global_adjustment"
     FILTERING = "filtering"
+    ROTATION_AVERAGING = "rotation_averaging"
+    GLOBAL_POSITIONING = "global_positioning"

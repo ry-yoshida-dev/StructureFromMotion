@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import override
+
+import numpy as np
+
+from ..correspondence import CorrespondenceGraph
+from ..mapper import Mapper
+from ..reconstruction.filtering import ImageFilter
+from ..reconstruction.model import ModelExport, ModelState
+from ..result import ReconstructedModel
+from ..timing import MappingStage, StageTimer
+from .agreeing_pairs import AgreeingPairs
+from .global_refiner import GlobalRefiner
+from .relative_motions import RelativeMotions
+from .rotation_estimator import GlobalRotationEstimator
+from .supported_observations import SupportedObservations
+from .track_positioner import TrackPositioner
+
+
+@dataclass(frozen=True)
+class GlobalMapper(Mapper):
+    """
+    Global structure from motion in the manner of GLOMAP.
+
+    Every image is placed at once instead of one at a time (Pan, Baráth,
+    Pollefeys, and Schönberger, "Global Structure-from-Motion Revisited", ECCV
+    2024): the relative rotations of the verified pairs are averaged, twice,
+    with the pairs that disagree dropped in between; the pairs that agree,
+    including planar pairs whose ambiguity the averaged rotations resolve,
+    select the observations whose rays position the cameras and points jointly;
+    each parallel rigid component of the result starts a model with the
+    observations that agree with it; and bundle adjustment with GLOMAP's
+    schedule of filters and re-triangulation refines it.
+    ``GlobalMapperParameters().build_mapper()`` builds the mapper with GLOMAP's
+    defaults.
+
+    Unlike GLOMAP, which keeps only the largest connected component, every
+    component of at least the minimum size gives a model, as with the
+    incremental mapper. GLOMAP's view graph calibration, which refines focal
+    lengths from the fundamental matrices of uncalibrated pairs, is not run:
+    the intrinsics are refined by bundle adjustment only.
+
+    Parameters
+    ----------
+    rotation_estimator : GlobalRotationEstimator
+        Rotation averaging and the filtering of disagreeing pairs.
+    track_positioner : TrackPositioner
+        Global positioning and the start of each model.
+    refiner : GlobalRefiner
+        Bundle adjustment, filtering, and re-triangulation.
+    image_filter : ImageFilter
+        Checks of the images of a refined model.
+    minimum_inlier_count : int
+        Fewest inlier matches of a pair used for rotations.
+    minimum_model_size : int
+        Fewest images of a kept model other than the first, lowered to half the
+        images of the graph when that is fewer, but not below 2.
+    max_model_count : int
+        Most models returned.
+
+    Raises
+    ------
+    ValueError
+        If the inlier count is negative, the minimum model size less than 2, or
+        the model count not positive.
+    """
+
+    rotation_estimator: GlobalRotationEstimator
+    track_positioner: TrackPositioner
+    refiner: GlobalRefiner
+    image_filter: ImageFilter
+    minimum_inlier_count: int
+    minimum_model_size: int
+    max_model_count: int
+
+    def __post_init__(self) -> None:
+        """Validate the counts."""
+        if self.minimum_inlier_count < 0:
+            raise ValueError(
+                f"Invalid minimum inlier count: must not be negative, got {self.minimum_inlier_count}."
+            )
+        if self.minimum_model_size < 2:
+            raise ValueError(
+                f"Invalid minimum model size: must be at least 2, got {self.minimum_model_size}."
+            )
+        if self.max_model_count < 1:
+            raise ValueError(
+                f"Invalid max model count: must be positive, got {self.max_model_count}."
+            )
+
+    @override
+    def reconstruct(
+        self, graph: CorrespondenceGraph, timer: StageTimer
+    ) -> list[ReconstructedModel]:
+        """Reconstruct every model the graph supports."""
+        image_count = graph.image_count
+        motions = RelativeMotions.of(graph, self.minimum_inlier_count)
+        with timer.measure(MappingStage.ROTATION_AVERAGING):
+            estimate = self.rotation_estimator.estimate(motions, image_count)
+            is_trusted = AgreeingPairs(
+                self.rotation_estimator.max_rotation_error, self.minimum_inlier_count
+            ).mask(graph, motions, estimate)
+            is_supported = SupportedObservations.mask(graph, is_trusted)
+        with timer.measure(MappingStage.GLOBAL_POSITIONING):
+            positioned = self.track_positioner.position(
+                ModelState(graph, np.ones(image_count, dtype=np.bool_)),
+                estimate,
+                is_supported,
+            )
+        minimum_size = max(2, min(self.minimum_model_size, image_count // 2))
+        models: list[ReconstructedModel] = []
+        for images in positioned.component_images(2):
+            if len(models) == self.max_model_count:
+                break
+            is_available = np.zeros(image_count, dtype=np.bool_)
+            is_available[images] = True
+            state = ModelState(graph, is_available)
+            with timer.measure(MappingStage.GLOBAL_POSITIONING):
+                self.track_positioner.seed(state, positioned, estimate, images)
+            self.refiner.refine(state, timer)
+            with timer.measure(MappingStage.FILTERING):
+                _ = self.image_filter.filter(state, is_final=True)
+            # As the incremental mapper, the first model is kept whatever its size.
+            if state.registered_count >= (minimum_size if models else 2):
+                models.append(ModelExport.of(state))
+        models.sort(key=lambda model: -model.image_count)
+        return models

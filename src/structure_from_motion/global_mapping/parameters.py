@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import override
+
+from bundle_adjustment import BundleAdjuster, HuberLoss
+from multi_view_geometry import GlobalPositioningParameters, RotationAveragingParameters
+
+from ..mapper import Mapper
+from ..mapper_parameters import MapperParameters
+from ..reconstruction.adjustment import AdjustmentParameters, ModelAdjuster
+from ..reconstruction.filtering import FilterParameters, ImageFilter
+from ..reconstruction.triangulation import TrackTriangulator, TriangulationParameters
+from .global_refiner import GlobalRefiner
+from .mapper import GlobalMapper
+from .rotation_estimator import GlobalRotationEstimator
+from .track_positioner import TrackPositioner
+
+
+def _adjustment() -> AdjustmentParameters:
+    return AdjustmentParameters(
+        global_adjuster=BundleAdjuster(loss=HuberLoss(scale=1.0), max_iterations=200)
+    )
+
+
+def _filtering() -> FilterParameters:
+    return FilterParameters(minimum_triangulation_angle=math.radians(1.0))
+
+
+@dataclass(frozen=True)
+class GlobalMapperParameters(MapperParameters):
+    """
+    Settings of global mapping, stage by stage, with GLOMAP's defaults.
+
+    The defaults follow GLOMAP's ``GlobalMapperOptions`` and the options it
+    holds (``glomap/controllers/global_mapper.h`` and ``glomap/types.h``).
+
+    Parameters
+    ----------
+    rotation_averaging : RotationAveragingParameters, optional
+        Settings of rotation averaging, GLOMAP's ``RotationEstimatorOptions``
+        (see :class:`RotationAveragingParameters` for the deviations).
+    max_rotation_error : float, default radians(10)
+        Largest angle of a kept pair against the averaged rotations, GLOMAP's
+        ``InlierThresholdOptions::max_rotation_error``.
+    rotation_round_count : int, default 2
+        Rounds of rotation averaging and filtering; GLOMAP runs two.
+    is_rotation_weighted : bool, default False
+        Whether each pair is weighted by its inlier count in rotation averaging,
+        GLOMAP's ``use_weight``.
+    minimum_inlier_count : int, default 30
+        Fewest inlier matches of a pair used for rotations, GLOMAP's
+        ``min_inlier_num``. GLOMAP's ``min_inlier_ratio`` of 0.25 of the matches
+        is not applied, since the verified pairs keep only their inliers.
+    positioning : GlobalPositioningParameters, optional
+        Settings of global positioning; the defaults position cameras and points
+        jointly with a Huber loss of 0.1, as GLOMAP does, but from the linear
+        start rather than GLOMAP's random one (see
+        :class:`GlobalPositioningParameters`).
+    max_angle_error : float, default radians(1)
+        Largest angle between an observation's ray and its positioned point,
+        GLOMAP's ``max_angle_error``.
+    adjustment : AdjustmentParameters, optional
+        Bundle adjustment; the global adjuster defaults to GLOMAP's Huber loss
+        of one standard deviation (``thres_loss_function``) and 200 iterations
+        (``max_num_iterations``), with the intrinsic refinement of the
+        incremental mapper.
+    triangulation : TriangulationParameters, optional
+        Completion and re-triangulation of tracks.
+    filtering : FilterParameters, optional
+        Checks of observations, points, and images; the minimum triangulation
+        angle defaults to GLOMAP's ``min_triangulation_angle`` of 1 degree and
+        the reprojection threshold to the incremental mapper's 4 pixels.
+    adjustment_round_count : int, default 3
+        Rounds of adjustment and filtering, GLOMAP's
+        ``num_iteration_bundle_adjustment``.
+    retriangulation_count : int, default 1
+        Rounds of re-triangulation and adjustment, GLOMAP's
+        ``num_iteration_retriangulation``.
+    initial_error_scale : float, default 10.0
+        Multiple of the reprojection threshold of the filter right after
+        positioning; GLOMAP uses 10.
+    stable_change_ratio : float, default 0.001
+        Fraction of the observations a filter may change for the adjustment
+        rounds to stop; GLOMAP stops below 0.1 percent of the tracks.
+    minimum_model_size : int, default 10
+        Fewest images of a kept model other than the first, as for the
+        incremental mapper.
+    max_model_count : int, default 50
+        Most models returned.
+
+    Raises
+    ------
+    ValueError
+        If an angle is not positive and finite, or a count or ratio is out of
+        range.
+    """
+
+    rotation_averaging: RotationAveragingParameters = field(
+        default_factory=RotationAveragingParameters
+    )
+    max_rotation_error: float = math.radians(10.0)
+    rotation_round_count: int = 2
+    is_rotation_weighted: bool = False
+    minimum_inlier_count: int = 30
+    positioning: GlobalPositioningParameters = field(
+        default_factory=GlobalPositioningParameters
+    )
+    max_angle_error: float = math.radians(1.0)
+    adjustment: AdjustmentParameters = field(default_factory=_adjustment)
+    triangulation: TriangulationParameters = field(
+        default_factory=TriangulationParameters
+    )
+    filtering: FilterParameters = field(default_factory=_filtering)
+    adjustment_round_count: int = 3
+    retriangulation_count: int = 1
+    initial_error_scale: float = 10.0
+    stable_change_ratio: float = 0.001
+    minimum_model_size: int = 10
+    max_model_count: int = 50
+
+    def __post_init__(self) -> None:
+        """Validate the settings by building the mapper once."""
+        _ = self.build_mapper()
+
+    @override
+    def build_mapper(self, seed: int = 0) -> Mapper:
+        """
+        Return a global mapper with these settings.
+
+        Global mapping makes no random choice beyond those of its solvers,
+        which have their own seeds, so ``seed`` is unused.
+        """
+        return GlobalMapper(
+            rotation_estimator=GlobalRotationEstimator(
+                averaging=self.rotation_averaging,
+                max_rotation_error=self.max_rotation_error,
+                round_count=self.rotation_round_count,
+                is_weighted=self.is_rotation_weighted,
+            ),
+            track_positioner=TrackPositioner(
+                positioning=self.positioning, max_angle_error=self.max_angle_error
+            ),
+            refiner=GlobalRefiner(
+                adjuster=ModelAdjuster(parameters=self.adjustment),
+                triangulator=TrackTriangulator(parameters=self.triangulation),
+                filtering=self.filtering,
+                round_count=self.adjustment_round_count,
+                retriangulation_count=self.retriangulation_count,
+                initial_error_scale=self.initial_error_scale,
+                stable_change_ratio=self.stable_change_ratio,
+            ),
+            image_filter=ImageFilter(parameters=self.filtering),
+            minimum_inlier_count=self.minimum_inlier_count,
+            minimum_model_size=self.minimum_model_size,
+            max_model_count=self.max_model_count,
+        )
