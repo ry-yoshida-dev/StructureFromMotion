@@ -104,6 +104,20 @@ class ModelAdjuster:
             self.global_adjuster(state.registered_count),
         )
 
+    def adjust_points(self, state: ModelState) -> None:
+        """
+        Adjust every point of the model with the poses and intrinsics held.
+
+        COLMAP's re-triangulation in GLOMAP adjusts so, with the global
+        adjuster, between rounds of completing and filtering the tracks.
+        """
+        self._adjust(
+            state,
+            np.flatnonzero(state.is_used),
+            np.zeros(state.graph.image_count, dtype=np.bool_),
+            self.global_adjuster(state.registered_count),
+        )
+
     def global_adjuster(self, registered_count: int) -> BundleAdjuster:
         """
         Return the adjuster of global adjustment of a model of ``registered_count`` images.

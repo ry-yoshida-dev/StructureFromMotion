@@ -10,7 +10,6 @@ from array_type import BoolArray
 from ..reconstruction.adjustment import ModelAdjuster
 from ..reconstruction.filtering import FilterParameters, ObservationFilter
 from ..reconstruction.model import ModelState
-from ..reconstruction.triangulation import TrackTriangulator
 from ..timing import MappingStage, StageTimer
 
 
@@ -28,10 +27,9 @@ class GlobalRefiner:
     tracks, the next, tighter filter runs without a new adjustment, and when
     the tightest filter changes that few the rounds stop. A track counts as
     changed when it loses an observation, as in GLOMAP's
-    ``FilterTracksByReprojection``. Then, ``retriangulation_count`` times, the tracks
-    are completed and re-triangulated, the model adjusted, filtered at the
-    threshold, and adjusted again, and finally filtered at the threshold
-    (GLOMAP's ``GlobalMapper::Solve``, steps 6 and 7).
+    ``FilterTracksByReprojection``. Finally the model is filtered at the
+    threshold (GLOMAP's ``GlobalMapper::Solve``, step 6); the re-triangulation
+    of step 7 is :class:`GlobalRetriangulator`.
 
     GLOMAP's threshold is 0.01 in normalized image coordinates, about 10
     pixels at a focal length of 1000 pixels; here it is the pixel threshold of
@@ -44,16 +42,11 @@ class GlobalRefiner:
     ----------
     adjuster : ModelAdjuster
         Global bundle adjustment.
-    triangulator : TrackTriangulator
-        Completion and re-triangulation of tracks.
     filtering : FilterParameters
         Reprojection threshold and minimum triangulation angle.
     round_count : int
         Rounds of adjustment and filtering, GLOMAP's
         ``num_iteration_bundle_adjustment``.
-    retriangulation_count : int
-        Rounds of re-triangulation and adjustment, GLOMAP's
-        ``num_iteration_retriangulation``.
     initial_error_scale : float
         Multiple of the reprojection threshold of the filter before the first
         adjustment.
@@ -64,15 +57,13 @@ class GlobalRefiner:
     Raises
     ------
     ValueError
-        If a count is negative, the round count zero, or a ratio not positive
-        and finite.
+        If the round count is not positive or a ratio not positive and
+        finite.
     """
 
     adjuster: ModelAdjuster
-    triangulator: TrackTriangulator
     filtering: FilterParameters
     round_count: int
-    retriangulation_count: int
     initial_error_scale: float
     stable_change_ratio: float
 
@@ -81,10 +72,6 @@ class GlobalRefiner:
         if self.round_count < 1:
             raise ValueError(
                 f"Invalid round count: must be positive, got {self.round_count}."
-            )
-        if self.retriangulation_count < 0:
-            raise ValueError(
-                f"Invalid retriangulation count: must not be negative, got {self.retriangulation_count}."
             )
         for name, value in (
             ("initial error scale", self.initial_error_scale),
@@ -128,18 +115,6 @@ class GlobalRefiner:
             if is_stable:
                 break
             round_index += 1
-        with timer.measure(MappingStage.FILTERING):
-            _ = self.filter(1.0).filter(state)
-        for _ in range(self.retriangulation_count):
-            with timer.measure(MappingStage.TRIANGULATION):
-                _ = self.triangulator.complete_tracks(state)
-                _ = self.triangulator.retriangulate(state)
-            with timer.measure(MappingStage.GLOBAL_ADJUSTMENT):
-                self.adjuster.adjust_global(state)
-            with timer.measure(MappingStage.FILTERING):
-                _ = self.filter(1.0).filter(state)
-            with timer.measure(MappingStage.GLOBAL_ADJUSTMENT):
-                self.adjuster.adjust_global(state)
         with timer.measure(MappingStage.FILTERING):
             _ = self.filter(1.0).filter(state)
 

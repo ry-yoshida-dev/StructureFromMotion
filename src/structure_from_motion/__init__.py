@@ -8,9 +8,11 @@ from .correspondence import (
 from .features import AngularResolution, ImageFeatures, KeypointTable, MatchedImages
 from .global_mapping import (
     AgreeingPairs,
+    ConsistentMatches,
     GlobalMapper,
     GlobalMapperParameters,
     GlobalRefiner,
+    GlobalRetriangulator,
     GlobalRotationEstimator,
     PositionedTracks,
     RelativeMotions,
@@ -81,6 +83,7 @@ __all__ = [
     "ConsensusEvaluator",
     "ConsensusParameters",
     "ConsensusSampling",
+    "ConsistentMatches",
     "CorrespondenceGraph",
     "CorrespondenceGraphBuilder",
     "CorrespondenceParameters",
@@ -88,6 +91,7 @@ __all__ = [
     "GlobalMapper",
     "GlobalMapperParameters",
     "GlobalRefiner",
+    "GlobalRetriangulator",
     "GlobalRotationEstimator",
     "ImageFeatures",
     "ImageFilter",

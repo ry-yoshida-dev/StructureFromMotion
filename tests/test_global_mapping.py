@@ -13,11 +13,13 @@ from view_graph import ImagePair, ViewGraph
 
 from structure_from_motion import (
     AgreeingPairs,
+    ConsistentMatches,
     CorrespondenceGraph,
     FilterParameters,
     GlobalMapper,
     GlobalMapperParameters,
     GlobalRefiner,
+    GlobalRetriangulator,
     GlobalRotationEstimator,
     IncrementalMapperParameters,
     MapperMethod,
@@ -163,6 +165,9 @@ def test_defaults_follow_glomap() -> None:
     assert triangulation.minimum_triangulation_angle == math.radians(1.0)
     assert parameters.adjustment_round_count == 3
     assert parameters.retriangulation_count == 1
+    assert parameters.retriangulation_minimum_match_count == 15
+    assert parameters.retriangulation_refinement_count == 5
+    assert parameters.retriangulation_change_ratio == 0.0005
     assert parameters.initial_error_scale == 10.0
     assert parameters.stable_change_ratio == 0.001
     assert parameters.adjustment.global_adjuster.max_iterations == 200
@@ -264,7 +269,8 @@ def test_a_wrong_pair_across_a_symmetric_scene_fuses_no_tracks() -> None:
     # verified pair fused 1217 of 1795 tracks across the two sides, and the
     # model stayed 0.05 degrees off (1.7 with three wrong pairs). Joined anew
     # from the trusted pairs they reach the 0.03 degrees of the scene without
-    # the wrong pair.
+    # the wrong pair, and the re-triangulation from every verified pair keeps
+    # 3 of its 1521 matches, which happen to agree with the model.
     scene = RingScene(
         track_lengths=None, point_count=1500, wrong_pair_step=30
     ).generate()
@@ -275,8 +281,12 @@ def test_a_wrong_pair_across_a_symmetric_scene_fuses_no_tracks() -> None:
     assert accuracy.max_rotation_error_degrees < 0.04
     assert accuracy.max_center_error < 1e-3
     graph = result.correspondence_graph
-    pairs = graph.view_graph.image_pairs
-    assert not np.any(np.equal(pairs[:, 1] - pairs[:, 0], 30))
+    wrong = [
+        pair.match_count
+        for pair in graph.view_graph.pairs
+        if pair.second_image - pair.first_image == 30
+    ]
+    assert sum(wrong) < 0.01 * 1500
     # The model's points index the returned graph, whose tracks, but for a
     # few joined by wrong matches, each see one true point.
     table = graph.observations
@@ -289,6 +299,26 @@ def test_a_wrong_pair_across_a_symmetric_scene_fuses_no_tracks() -> None:
         seen = owners[offsets[track] : offsets[track + 1]]
         mixed += len(set(cast(list[int], seen[seen >= 0].tolist()))) > 1
     assert mixed < 0.01 * model.point_count
+
+
+def test_a_loop_cut_by_rotation_averaging_closes_again() -> None:
+    # A focal length of 560 pixels given as known for a true 700 biases every
+    # relative rotation, so the ring misses closure by 74 degrees and L1
+    # averaging drops the ten pairs of one cut. Tracks joined only from the
+    # trusted pairs left the ring open and the cameras by the cut 0.26 degrees
+    # off; re-triangulated from every verified pair, as GLOMAP's step 7 does,
+    # the loop closes with the focal length refined, as from all pairs at once
+    # (0.121 degrees).
+    scene = RingScene(given_focal_length=560.0).generate()
+    result = StructureFromMotionPipeline(GLOBAL).reconstruct(scene.images)
+    assert result.registration_ratio == 1.0
+    model = result.models[0]
+    accuracy = Accuracy.of(model, scene)
+    assert accuracy.max_rotation_error_degrees < 0.13
+    focal_length = float(np.asarray(model.intrinsics[0].camera_model.fx))
+    assert abs(focal_length - 700.0) < 1.0
+    graph = result.correspondence_graph
+    assert graph.view_graph.pair_count == 60 * 4
 
 
 @pytest.mark.parametrize("given_focal_length", [805.0, 840.0])
@@ -467,7 +497,7 @@ class _SpoilingAdjuster(ModelAdjuster):
         self.point_counts.append(state.point_count)
 
 
-@pytest.mark.parametrize(("spoiled", "adjustment_count"), [(0, 3), (1, 3), (2, 4)])
+@pytest.mark.parametrize(("spoiled", "adjustment_count"), [(0, 1), (1, 1), (2, 2)])
 def test_the_refiner_adjusts_again_while_the_filters_change_tracks(
     scene: SyntheticScene,
     graph: CorrespondenceGraph,
@@ -486,15 +516,12 @@ def test_the_refiner_adjusts_again_while_the_filters_change_tracks(
     adjuster = _SpoilingAdjuster(tracks=tuple(cast(list[int], tracks.tolist())))
     refiner = GlobalRefiner(
         adjuster=adjuster,
-        triangulator=TrackTriangulator(),
         filtering=filtering,
         round_count=3,
-        retriangulation_count=1,
         initial_error_scale=10.0,
         stable_change_ratio=1.5 / state.point_count,
     )
     refiner.refine(state, StageTimer())
-    # Each retriangulation round adjusts twice after the adjustment rounds.
     assert len(adjuster.point_counts) == adjustment_count
     assert np.all(~state.is_triangulated[tracks])
 
@@ -511,12 +538,26 @@ def test_settings_are_validated() -> None:
     with pytest.raises(ValueError, match="minimum inlier count"):
         _ = ViewGraphCalibrator(minimum_inlier_count=7)
     with pytest.raises(ValueError, match="round count"):
-        _ = GlobalRefiner(
-            ModelAdjuster(), TrackTriangulator(), FilterParameters(), 0, 1, 10.0, 1e-3
-        )
+        _ = GlobalRefiner(ModelAdjuster(), FilterParameters(), 0, 10.0, 1e-3)
     with pytest.raises(ValueError, match="stable change ratio"):
-        _ = GlobalRefiner(
-            ModelAdjuster(), TrackTriangulator(), FilterParameters(), 3, 1, 10.0, 0.0
+        _ = GlobalRefiner(ModelAdjuster(), FilterParameters(), 3, 10.0, 0.0)
+    with pytest.raises(ValueError, match="max error pixels"):
+        _ = ConsistentMatches(max_error_pixels=0.0)
+    with pytest.raises(ValueError, match="minimum match count"):
+        _ = ConsistentMatches(minimum_match_count=-1)
+    with pytest.raises(ValueError, match="refinement count"):
+        _ = GlobalRetriangulator(
+            ModelAdjuster(),
+            TrackTriangulator(),
+            FilterParameters(),
+            refinement_count=-1,
+        )
+    with pytest.raises(ValueError, match="refinement change ratio"):
+        _ = GlobalRetriangulator(
+            ModelAdjuster(),
+            TrackTriangulator(),
+            FilterParameters(),
+            refinement_change_ratio=0.0,
         )
     with pytest.raises(ValueError, match="minimum model size"):
         _ = GlobalMapperParameters(minimum_model_size=1)

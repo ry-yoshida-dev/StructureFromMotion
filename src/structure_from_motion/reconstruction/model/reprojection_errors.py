@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import cast
 
 import numpy as np
-from array_type import Float64Array, IndexArray
+from array_type import Float64Array, IndexArray, IntegerArray
 
 from .state import ModelState
 
@@ -35,17 +35,53 @@ class ReprojectionErrors:
             infinite where a point does not project validly, such as behind the
             camera.
         """
-        graph = state.graph
-        images = graph.observations.image_indices[observations]
+        table = state.graph.observations
+        return ReprojectionErrors.of_keypoints(
+            state,
+            table.image_indices[observations],
+            table.keypoint_rows[observations],
+            points,
+        )
+
+    @staticmethod
+    def of_keypoints(
+        state: ModelState,
+        images: IntegerArray,
+        rows: IntegerArray,
+        points: Float64Array,
+    ) -> Float64Array:
+        """
+        Return the reprojection errors of keypoints of registered images to given points.
+
+        Unlike :meth:`of`, the keypoints need not observe a track of the
+        model's graph.
+
+        Parameters
+        ----------
+        state : ModelState
+            Poses and intrinsics of the model.
+        images : IntegerArray
+            Registered image of each keypoint, (M,).
+        rows : IntegerArray
+            Keypoint rows, (M,).
+        points : Float64Array
+            World point of each keypoint, (M, 3); NaN points give infinite
+            errors.
+
+        Returns
+        -------
+        Float64Array
+            Distances in pixels, (M,), infinite where a point does not project
+            validly.
+        """
+        keypoints = state.graph.keypoints
         camera_points = (
             cast(Float64Array, np.einsum("nij,nj->ni", state.rotations[images], points))
             + state.translations[images]
         )
-        observed = graph.keypoints.pixels[
-            graph.observations.keypoint_rows[observations]
-        ]
-        errors = np.full(len(observations), np.inf)
-        image_intrinsics = graph.keypoints.image_intrinsics[images]
+        observed = keypoints.pixels[rows]
+        errors = np.full(len(rows), np.inf)
+        image_intrinsics = keypoints.image_intrinsics[images]
         for index, intrinsic in enumerate(state.intrinsics):
             members = np.flatnonzero(np.equal(image_intrinsics, index))
             if len(members) == 0:

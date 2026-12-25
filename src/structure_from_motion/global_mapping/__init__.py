@@ -1,5 +1,7 @@
 from .agreeing_pairs import AgreeingPairs
+from .consistent_matches import ConsistentMatches
 from .global_refiner import GlobalRefiner
+from .global_retriangulator import GlobalRetriangulator
 from .mapper import GlobalMapper
 from .parameters import GlobalMapperParameters
 from .positioned_tracks import PositionedTracks
@@ -13,7 +15,9 @@ __all__ = [
     "AgreeingPairs",
     "GlobalMapper",
     "GlobalMapperParameters",
+    "ConsistentMatches",
     "GlobalRefiner",
+    "GlobalRetriangulator",
     "GlobalRotationEstimator",
     "PositionedTracks",
     "RelativeMotions",

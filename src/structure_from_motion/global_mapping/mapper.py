@@ -13,6 +13,7 @@ from ..result import MappedModels, ReconstructedModel
 from ..timing import MappingStage, StageTimer
 from .agreeing_pairs import AgreeingPairs
 from .global_refiner import GlobalRefiner
+from .global_retriangulator import GlobalRetriangulator
 from .relative_motions import RelativeMotions
 from .rotation_estimator import GlobalRotationEstimator
 from .track_positioner import TrackPositioner
@@ -32,9 +33,12 @@ class GlobalMapper(Mapper):
     resolve, are joined into tracks anew, as GLOMAP's ``TrackEngine`` does, so
     that a dropped wrong pair fuses no tracks; their rays position the cameras
     and points jointly; each parallel rigid component of the result starts a
-    model with the observations that agree with it; and bundle adjustment with
-    GLOMAP's schedule of filters and re-triangulation refines it. The models
-    index the tracks of that restricted graph, which :meth:`reconstruct`
+    model with the observations that agree with it; bundle adjustment with
+    GLOMAP's schedule of filters refines it; and, as GLOMAP's
+    ``RetriangulateTracks`` does, its points are triangulated anew from every
+    verified pair, so that the pairs averaging dropped close the loops they
+    belong to again, with the matches that disagree with the models left out.
+    The models index the tracks of that last graph, which :meth:`reconstruct`
     returns with them.
     ``GlobalMapperParameters().build_mapper()`` builds the mapper with GLOMAP's
     defaults.
@@ -58,7 +62,9 @@ class GlobalMapper(Mapper):
     track_positioner : TrackPositioner
         Global positioning and the start of each model.
     refiner : GlobalRefiner
-        Bundle adjustment, filtering, and re-triangulation.
+        Bundle adjustment and filtering of each positioned model.
+    retriangulator : GlobalRetriangulator
+        Re-triangulation of the refined models from every verified pair.
     image_filter : ImageFilter
         Checks of the images of a refined model.
     minimum_inlier_count : int
@@ -81,6 +87,7 @@ class GlobalMapper(Mapper):
     agreeing_pairs: AgreeingPairs
     track_positioner: TrackPositioner
     refiner: GlobalRefiner
+    retriangulator: GlobalRetriangulator
     image_filter: ImageFilter
     minimum_inlier_count: int
     minimum_model_size: int
@@ -109,7 +116,8 @@ class GlobalMapper(Mapper):
         Reconstruct every model the graph supports.
 
         The models index the tracks of the graph, with calibrated intrinsics,
-        restricted to the trusted pairs, which the result returns with them.
+        joined from the matches of its pairs that agree with the models, which
+        the result returns with them.
         """
         image_count = graph.image_count
         if self.view_graph_calibrator is not None:
@@ -126,13 +134,13 @@ class GlobalMapper(Mapper):
                 ModelState(trusted, np.ones(image_count, dtype=np.bool_)), estimate
             )
         minimum_size = self.minimum_kept_size(self.minimum_model_size, image_count)
-        models: list[ReconstructedModel] = []
+        states: list[ModelState] = []
         for images in positioned.component_images(2):
             # As the incremental mapper, the first model is kept whatever its
             # size; the components come largest first, so after it none that
             # is already too small can give a model.
-            if len(models) == self.max_model_count or (
-                models and len(images) < minimum_size
+            if len(states) == self.max_model_count or (
+                states and len(images) < minimum_size
             ):
                 break
             is_available = np.zeros(image_count, dtype=np.bool_)
@@ -141,9 +149,14 @@ class GlobalMapper(Mapper):
             with timer.measure(MappingStage.GLOBAL_POSITIONING):
                 self.track_positioner.seed(state, positioned, estimate, images)
             self.refiner.refine(state, timer)
+            if state.registered_count >= (minimum_size if states else 2):
+                states.append(state)
+        final_graph, states = self.retriangulator.retriangulate(graph, states, timer)
+        models: list[ReconstructedModel] = []
+        for state in states:
             with timer.measure(MappingStage.FILTERING):
                 _ = self.image_filter.filter(state, is_final=True)
             if state.registered_count >= (minimum_size if models else 2):
                 models.append(ModelExport.of(state))
         models.sort(key=lambda model: -model.image_count)
-        return MappedModels(models, trusted)
+        return MappedModels(models, final_graph)

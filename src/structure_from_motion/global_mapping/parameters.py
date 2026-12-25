@@ -18,7 +18,9 @@ from ..reconstruction.adjustment import AdjustmentParameters, ModelAdjuster
 from ..reconstruction.filtering import FilterParameters, ImageFilter
 from ..reconstruction.triangulation import TrackTriangulator, TriangulationParameters
 from .agreeing_pairs import AgreeingPairs
+from .consistent_matches import ConsistentMatches
 from .global_refiner import GlobalRefiner
+from .global_retriangulator import GlobalRetriangulator
 from .mapper import GlobalMapper
 from .rotation_estimator import GlobalRotationEstimator
 from .track_positioner import TrackPositioner
@@ -117,8 +119,17 @@ class GlobalMapperParameters(MapperParameters):
         Rounds of adjustment and filtering, GLOMAP's
         ``num_iteration_bundle_adjustment``.
     retriangulation_count : int, default 1
-        Rounds of re-triangulation and adjustment, GLOMAP's
+        Rounds of re-triangulation from every verified pair, GLOMAP's
         ``num_iteration_retriangulation``.
+    retriangulation_minimum_match_count : int, default 15
+        Fewest matches of a verified pair for it to join the re-triangulated
+        tracks, GLOMAP's ``TriangulatorOptions::min_num_matches``.
+    retriangulation_refinement_count : int, default 5
+        Most rounds of point adjustment, completion, and filtering in each
+        re-triangulation, COLMAP's ``ba_global_max_refinements``.
+    retriangulation_change_ratio : float, default 0.0005
+        Fraction of the observations those rounds may change for them to
+        stop, COLMAP's ``ba_global_max_refinement_change``.
     initial_error_scale : float, default 10.0
         Multiple of the reprojection threshold of the filter right after
         positioning; GLOMAP uses 10.
@@ -160,6 +171,9 @@ class GlobalMapperParameters(MapperParameters):
     filtering: FilterParameters = field(default_factory=_filtering)
     adjustment_round_count: int = 3
     retriangulation_count: int = 1
+    retriangulation_minimum_match_count: int = 15
+    retriangulation_refinement_count: int = 5
+    retriangulation_change_ratio: float = 0.0005
     initial_error_scale: float = 10.0
     stable_change_ratio: float = 0.001
     minimum_model_size: int = 10
@@ -209,12 +223,22 @@ class GlobalMapperParameters(MapperParameters):
             ),
             refiner=GlobalRefiner(
                 adjuster=ModelAdjuster(parameters=self.adjustment),
-                triangulator=TrackTriangulator(parameters=self.triangulation),
                 filtering=self.filtering,
                 round_count=self.adjustment_round_count,
-                retriangulation_count=self.retriangulation_count,
                 initial_error_scale=self.initial_error_scale,
                 stable_change_ratio=self.stable_change_ratio,
+            ),
+            retriangulator=GlobalRetriangulator(
+                adjuster=ModelAdjuster(parameters=self.adjustment),
+                triangulator=TrackTriangulator(parameters=self.triangulation),
+                filtering=self.filtering,
+                matches=ConsistentMatches(
+                    max_error_pixels=self.triangulation.continuation_max_error_pixels,
+                    minimum_match_count=self.retriangulation_minimum_match_count,
+                ),
+                round_count=self.retriangulation_count,
+                refinement_count=self.retriangulation_refinement_count,
+                refinement_change_ratio=self.retriangulation_change_ratio,
             ),
             image_filter=ImageFilter(parameters=self.filtering),
             minimum_inlier_count=self.minimum_inlier_count,
