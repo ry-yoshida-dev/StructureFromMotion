@@ -43,22 +43,29 @@ class TrackPositioner:
         Multiple of the angle for the cameras whose focal length is not known,
         GLOMAP's 2.
     max_track_length : int, default 25
-        Most observations of a point in the positioning. GLOMAP's
-        ``max_num_view_per_track`` of 100 leaves longer tracks out; here a
-        subset of their observations is kept, the first in an order of the
-        images hashed per point, so that the subsets of different points mix
-        the images as the tracks do. The cost of the solve grows with the
-        square of the track lengths, and the other observations join the
-        points after bundle adjustment. On 100 images whose 2500 points every
-        image sees, 25 observations position in 2.2 seconds instead of 43 for
-        100, with the same final errors; 10 take 0.4 seconds with errors 14
-        percent larger.
+        Most observations of a point in the positioning, beyond those that
+        keep an image's floor. GLOMAP's ``max_num_view_per_track`` of 100
+        leaves longer tracks out; here a subset of their observations is kept,
+        the first in an order of the images hashed per point, so that the
+        subsets of different points mix the images as the tracks do. The cost
+        of the solve grows with the square of the track lengths, and the other
+        observations join the points after bundle adjustment. Measured on 100
+        images whose 2500 points every image sees, 25 observations position
+        about 20 times faster than 100 with the same final errors, and 10 a
+        further 5 times faster with errors 14 percent larger.
+    minimum_image_observation_count : int, default 50
+        Fewest observations of an image kept in the positioning, or all of them
+        when it has fewer: each image first keeps its observations of this
+        many points, hashed per image, and the tracks are then filled up to
+        ``max_track_length``. Without the floor, an image whose observations
+        all lie on long tracks keeps about ``max_track_length / L`` of those of
+        length ``L``, too few to position it.
 
     Raises
     ------
     ValueError
-        If the angle is not positive and finite, its factor below 1, or the
-        track length below 2.
+        If the angle is not positive and finite, its factor below 1, the track
+        length below 2, or the observation count negative.
     """
 
     positioning: GlobalPositioningParameters = field(
@@ -67,6 +74,7 @@ class TrackPositioner:
     max_angle_error: float = math.radians(1.0)
     uncalibrated_angle_factor: float = 2.0
     max_track_length: int = 25
+    minimum_image_observation_count: int = 50
 
     def __post_init__(self) -> None:
         """Validate the angle and the track length."""
@@ -84,6 +92,10 @@ class TrackPositioner:
         if self.max_track_length < 2:
             raise ValueError(
                 f"Invalid max track length: must be at least 2, got {self.max_track_length}."
+            )
+        if self.minimum_image_observation_count < 0:
+            raise ValueError(
+                f"Invalid minimum image observation count: must not be negative, got {self.minimum_image_observation_count}."
             )
 
     def position(
@@ -108,16 +120,22 @@ class TrackPositioner:
         used = np.flatnonzero(state.is_ray_valid & (components >= 0))
         component_count = max(estimate.component_count, 1)
         keys = table.track_indices[used] * component_count + components[used]
-        # Within each point, observations in a pseudo-random order of their
-        # images, of which the first ``max_track_length`` are kept: a subset of
-        # long tracks that mixes the images as the full tracks do.
-        order = np.lexsort((self._mixed(keys, image_indices[used]), keys))
-        used, keys = used[order], keys[order]
+        # Observations in a pseudo-random order of their points and images: each
+        # image keeps its first ``minimum_image_observation_count``, and each
+        # point then fills up to ``max_track_length`` with its first others, a
+        # subset of long tracks that mixes the images as the full tracks do.
+        hashes = self._mixed(keys, image_indices[used])
+        is_floor = (
+            self._ranks(image_indices[used], hashes)
+            < self.minimum_image_observation_count
+        )
+        order = np.lexsort((hashes, ~is_floor, keys))
+        used, keys, is_floor = used[order], keys[order], is_floor[order]
         point_keys, starts, point_indices = np.unique(
             keys, return_index=True, return_inverse=True
         )
         ranks = np.arange(len(keys)) - starts[point_indices]
-        is_kept = ranks < self.max_track_length
+        is_kept = is_floor | (ranks < self.max_track_length)
         used, point_indices = used[is_kept], point_indices[is_kept]
         rotations = estimate.rotations[image_indices[used]]
         rays = cast(Float64Array, np.einsum("nji,nj->ni", rotations, state.rays[used]))
@@ -193,6 +211,16 @@ class TrackPositioner:
             positions.points[kept_points],
             positioned.observations[is_kept],
         )
+
+    @staticmethod
+    def _ranks(groups: IntegerArray, values: IntegerArray) -> IntegerArray:
+        """Return the rank of each value within its group, from the smallest."""
+        order = np.lexsort((values, groups))
+        sorted_groups = groups[order]
+        starts = np.searchsorted(sorted_groups, sorted_groups, side="left")
+        ranks = np.empty(len(values), dtype=np.int64)
+        ranks[order] = np.arange(len(values)) - starts
+        return ranks
 
     @staticmethod
     def _mixed(first: IntegerArray, second: IntegerArray) -> IntegerArray:

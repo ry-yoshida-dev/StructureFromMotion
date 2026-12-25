@@ -102,6 +102,16 @@ def test_degenerate_inputs_give_no_model(name: str) -> None:
     assert result.registration_ratio == 0.0
 
 
+def test_deviations_from_glomap_are_the_measured_ones() -> None:
+    # Subsets of 25 observations position 20 times faster than GLOMAP's
+    # whole tracks of up to 100 with the same errors; the floor keeps every
+    # image positioned, which GLOMAP gets from whole tracks.
+    parameters = GlobalMapperParameters()
+    assert parameters.max_track_length == 25
+    assert parameters.minimum_image_observation_count == 50
+    assert parameters.filtering.max_error_pixels == 4.0
+
+
 def test_the_method_builds_each_mapper() -> None:
     assert isinstance(MapperMethod.INCREMENTAL.build(), IncrementalMapperParameters)
     assert isinstance(MapperMethod.GLOBAL.build().build_mapper(0), GlobalMapper)
@@ -118,7 +128,6 @@ def test_defaults_follow_glomap() -> None:
     assert parameters.minimum_inlier_count == 30
     assert parameters.max_angle_error == math.radians(1.0)
     assert parameters.uncalibrated_angle_factor == 2.0
-    assert parameters.max_track_length == 25
     calibration = parameters.view_graph_calibration
     assert calibration is not None
     assert calibration.minimum_inlier_count == 30
@@ -329,7 +338,8 @@ def test_long_tracks_are_subsampled_across_the_images(
     motions = RelativeMotions.of(graph, 30)
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
     state = ModelState(graph, np.ones(graph.image_count, dtype=np.bool_))
-    positioned = TrackPositioner(max_track_length=4).position(state, estimate)
+    positioner = TrackPositioner(max_track_length=4, minimum_image_observation_count=0)
+    positioned = positioner.position(state, estimate)
     lengths = np.bincount(positioned.observation_points)
     full = np.diff(graph.observations.track_offsets)[positioned.point_tracks]
     np.testing.assert_array_equal(lengths, np.minimum(full, 4))
@@ -344,6 +354,32 @@ def test_long_tracks_are_subsampled_across_the_images(
     point_images[positioned.observation_points, images] = True
     together = point_images.T.astype(np.int64) @ point_images.astype(np.int64)
     assert np.all(together[~np.eye(graph.image_count, dtype=bool)] > 0)
+
+
+@pytest.mark.parametrize("floor", [0, 60])
+def test_every_image_keeps_its_floor_of_observations(
+    graph: CorrespondenceGraph, floor: int
+) -> None:
+    # Two of 16 observations per point leave each image 50 in expectation and
+    # some fewer than 60; the floor lifts every image to 60, and every point
+    # keeps at least two.
+    motions = RelativeMotions.of(graph, 30)
+    estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
+    state = ModelState(graph, np.ones(graph.image_count, dtype=np.bool_))
+    positioner = TrackPositioner(
+        max_track_length=2, minimum_image_observation_count=floor
+    )
+    positioned = positioner.position(state, estimate)
+    images = graph.observations.image_indices[positioned.observations]
+    shares = np.bincount(images, minlength=graph.image_count)
+    lengths = np.bincount(positioned.observation_points)
+    assert np.all(lengths >= 2)
+    if floor == 0:
+        np.testing.assert_array_equal(lengths, 2)
+        assert np.min(shares) < 60
+    else:
+        assert np.min(shares) >= 60
+        assert np.sum(shares) < 60 * graph.image_count + 2 * len(lengths)
 
 
 def test_rotation_angles_are_measured() -> None:
@@ -412,6 +448,8 @@ def test_settings_are_validated() -> None:
         _ = TrackPositioner(max_angle_error=0.0)
     with pytest.raises(ValueError, match="max track length"):
         _ = TrackPositioner(max_track_length=1)
+    with pytest.raises(ValueError, match="minimum image observation count"):
+        _ = TrackPositioner(minimum_image_observation_count=-1)
     with pytest.raises(ValueError, match="uncalibrated angle factor"):
         _ = TrackPositioner(uncalibrated_angle_factor=0.5)
     with pytest.raises(ValueError, match="minimum inlier count"):
