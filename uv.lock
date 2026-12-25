@@ -7,7 +7,7 @@ resolution-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-17T23:57:30.288537Z"
+exclude-newer = "2026-12-18T14:10:16.962064Z"
 exclude-newer-span = "P7D"
 
 [[package]]
@@ -275,7 +275,7 @@ wheels = [
 [[package]]
 name = "multi-view-geometry"
 version = "0.1.0"
-source = { git = "https://github.com/ry-yoshida-dev/MultiViewGeometry.git#757725a95a4605462029ee2223d4e9d673c45952" }
+source = { git = "https://github.com/ry-yoshida-dev/MultiViewGeometry.git#2d6819d631fdea925ef3f5b5295b4f7cd7fb026c" }
 dependencies = [
     { name = "array-type" },
     { name = "numpy" },
