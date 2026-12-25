@@ -161,6 +161,7 @@ def test_defaults_follow_glomap() -> None:
     assert calibration.calibrator.max_residual == 2.0
     assert parameters.filtering.minimum_triangulation_angle == math.radians(1.0)
     triangulation = parameters.triangulation
+    assert triangulation.creation_max_error_pixels == 15.0
     assert triangulation.continuation_max_error_pixels == 15.0
     assert triangulation.retriangulation_max_error_pixels == 15.0
     assert triangulation.minimum_triangulation_angle == math.radians(1.0)
