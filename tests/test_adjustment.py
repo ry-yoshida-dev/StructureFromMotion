@@ -148,8 +148,26 @@ def test_global_adjustment_restores_perturbed_poses(
     assert np.max(np.abs(state.rotations[images] - scene.rotations[images])) < 2e-3
 
 
+def test_small_models_are_adjusted_more_strictly() -> None:
+    # COLMAP's AdjustGlobalBundle below kMinNumRegFramesForFastBA = 10 frames.
+    adjuster = ModelAdjuster()
+    usual = adjuster.parameters.global_adjuster
+    assert adjuster.global_adjuster(10) == usual
+    strict = adjuster.global_adjuster(9)
+    assert strict.function_tolerance == pytest.approx(usual.function_tolerance / 10)
+    assert strict.parameter_tolerance == pytest.approx(usual.parameter_tolerance / 10)
+    assert strict.gradient_tolerance == pytest.approx(usual.gradient_tolerance / 10)
+    assert strict.max_iterations == 2 * usual.max_iterations
+    assert strict.max_linear_iterations == 2 * usual.max_linear_iterations
+    assert strict.loss == usual.loss
+    disabled = ModelAdjuster(AdjustmentParameters(small_model_image_count=0))
+    assert disabled.global_adjuster(2) == usual
+
+
 def test_parameters_validate() -> None:
     with pytest.raises(ValueError, match="global image ratio"):
         _ = AdjustmentParameters(global_image_ratio=1.0)
     with pytest.raises(ValueError, match="local image count"):
         _ = AdjustmentParameters(local_image_count=-1)
+    with pytest.raises(ValueError, match="small model image count"):
+        _ = AdjustmentParameters(small_model_image_count=-1)

@@ -101,7 +101,30 @@ class ModelAdjuster:
             state,
             np.flatnonzero(state.is_used),
             state.is_registered.copy(),
-            self.parameters.global_adjuster,
+            self.global_adjuster(state.registered_count),
+        )
+
+    def global_adjuster(self, registered_count: int) -> BundleAdjuster:
+        """
+        Return the adjuster of global adjustment of a model of ``registered_count`` images.
+
+        Below ``small_model_image_count`` images, as in COLMAP's
+        ``IncrementalMapper::AdjustGlobalBundle``, the function, parameter, and
+        gradient tolerances are divided by 10 and the iteration limits doubled
+        (COLMAP raises ``max_linear_solver_iterations`` from 100 to 200): a
+        small model is cheap to adjust, and its errors still steer every image
+        registered later.
+        """
+        adjuster = self.parameters.global_adjuster
+        if registered_count >= self.parameters.small_model_image_count:
+            return adjuster
+        return dataclasses.replace(
+            adjuster,
+            function_tolerance=adjuster.function_tolerance / 10.0,
+            parameter_tolerance=adjuster.parameter_tolerance / 10.0,
+            gradient_tolerance=adjuster.gradient_tolerance / 10.0,
+            max_iterations=2 * adjuster.max_iterations,
+            max_linear_iterations=2 * adjuster.max_linear_iterations,
         )
 
     def _adjust(

@@ -56,6 +56,11 @@ class AdjustmentParameters:
         Registered images since the last global adjustment that trigger the next.
     global_point_frequency : int, default 250000
         New points since the last global adjustment that trigger the next.
+    small_model_image_count : int, default 10
+        Fewest registered images from which global adjustment uses the global
+        adjuster as it is; smaller models get tighter tolerances and more
+        iterations (see :meth:`ModelAdjuster.global_adjuster`), COLMAP's
+        ``kMinNumRegFramesForFastBA``. 0 disables the tightening.
     intrinsic_refinement : IntrinsicRefinement, optional
         Which intrinsics are refined.
 
@@ -78,6 +83,7 @@ class AdjustmentParameters:
     global_point_ratio: float = 1.1
     global_image_frequency: int = 500
     global_point_frequency: int = 250_000
+    small_model_image_count: int = 10
     intrinsic_refinement: IntrinsicRefinement = field(
         default_factory=IntrinsicRefinement
     )
@@ -88,6 +94,7 @@ class AdjustmentParameters:
             ("local image count", self.local_image_count),
             ("local refinement count", self.local_refinement_count),
             ("global refinement count", self.global_refinement_count),
+            ("small model image count", self.small_model_image_count),
         ):
             if count < 0:
                 raise ValueError(f"Invalid {name}: must not be negative, got {count}.")
