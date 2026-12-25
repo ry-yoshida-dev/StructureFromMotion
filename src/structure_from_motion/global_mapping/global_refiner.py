@@ -27,8 +27,10 @@ class GlobalRefiner:
     tracks, the next, tighter filter runs without a new adjustment, and when
     the tightest filter changes that few the rounds stop. A track counts as
     changed when it loses an observation, as in GLOMAP's
-    ``FilterTracksByReprojection``. Finally the model is filtered at the
-    threshold (GLOMAP's ``GlobalMapper::Solve``, step 6); the re-triangulation
+    ``FilterTracksByReprojection``, and as there the rounds check the
+    reprojection errors only, against the tracks of the model before the
+    rounds. Finally the model is filtered at the threshold and by the
+    triangulation angle (GLOMAP's ``GlobalMapper::Solve``, step 6); the re-triangulation
     of step 7 is :class:`GlobalRetriangulator`.
 
     GLOMAP's threshold is 0.01 in normalized image coordinates, about 10
@@ -95,18 +97,18 @@ class GlobalRefiner:
         """
         with timer.measure(MappingStage.FILTERING):
             _ = self.filter(self.initial_error_scale).filter(state)
+        track_count = state.point_count
         round_index = 0
         while round_index < self.round_count:
             with timer.measure(MappingStage.GLOBAL_ADJUSTMENT):
                 self.adjuster.adjust_global(state)
-            track_count = state.point_count
             changed: set[int] = set()
             is_stable = True
             while round_index < self.round_count:
                 scale = float(max(3 - round_index, 1))
                 was_used = state.is_used.copy()
                 with timer.measure(MappingStage.FILTERING):
-                    _ = self.filter(scale).filter(state)
+                    _ = self.filter(scale).filter_errors(state)
                 changed.update(self._changed_tracks(state, was_used))
                 if len(changed) > self.stable_change_ratio * track_count:
                     is_stable = False

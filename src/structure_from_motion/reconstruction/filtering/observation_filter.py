@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from array_type import IntegerArray
+from array_type import IndexArray, IntegerArray
 from multi_view_geometry import TriangulationAngles
 
 from ..model import ModelState, ReprojectionErrors
@@ -36,19 +36,12 @@ class ObservationFilter:
         int
             Number of observations that stopped being used.
         """
-        table = state.graph.observations
-        if tracks is None:
-            checked = np.flatnonzero(state.is_used)
-        else:
-            candidates = table.of_tracks(np.unique(tracks))
-            checked = candidates[state.is_used[candidates]]
+        checked = self._checked(state, tracks)
         before = len(checked)
-        errors = ReprojectionErrors.of_used(state, checked)
-        state.discard(checked[~(errors <= self.parameters.max_error_pixels)])
-        checked_tracks = np.unique(table.track_indices[checked])
-        state.remove_points(checked_tracks[state.used_counts[checked_tracks] < 2])
+        self._filter_errors(state, checked)
         remaining = checked[state.is_used[checked]]
         if len(remaining) > 0:
+            table = state.graph.observations
             track_ids, local = np.unique(
                 table.track_indices[remaining], return_inverse=True
             )
@@ -60,3 +53,38 @@ class ObservationFilter:
                 track_ids[angles < self.parameters.minimum_triangulation_angle]
             )
         return before - int(np.count_nonzero(state.is_used[checked]))
+
+    def filter_errors(
+        self, state: ModelState, tracks: IntegerArray | None = None
+    ) -> int:
+        """
+        Check the reprojection errors only, as GLOMAP's ``FilterTracksByReprojection``.
+
+        Observations whose reprojection error exceeds the threshold stop being
+        used, and points left with fewer than two used observations are
+        removed; the triangulation angle is not checked.
+
+        Returns
+        -------
+        int
+            Number of observations that stopped being used.
+        """
+        checked = self._checked(state, tracks)
+        before = len(checked)
+        self._filter_errors(state, checked)
+        return before - int(np.count_nonzero(state.is_used[checked]))
+
+    def _filter_errors(self, state: ModelState, checked: IndexArray) -> None:
+        table = state.graph.observations
+        errors = ReprojectionErrors.of_used(state, checked)
+        state.discard(checked[~(errors <= self.parameters.max_error_pixels)])
+        checked_tracks = np.unique(table.track_indices[checked])
+        state.remove_points(checked_tracks[state.used_counts[checked_tracks] < 2])
+
+    @staticmethod
+    def _checked(state: ModelState, tracks: IntegerArray | None) -> IndexArray:
+        if tracks is None:
+            return np.flatnonzero(state.is_used)
+        table = state.graph.observations
+        candidates = table.of_tracks(np.unique(tracks))
+        return candidates[state.is_used[candidates]]

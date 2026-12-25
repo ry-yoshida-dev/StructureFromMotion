@@ -61,10 +61,15 @@ def test_filter_removes_narrow_points(
     _ = TrackTriangulator().create_points(
         state, np.arange(graph.observations.track_count), 4.0
     )
-    assert state.point_count > 0
-    _ = ObservationFilter(
+    point_count = state.point_count
+    assert point_count > 0
+    narrow = ObservationFilter(
         FilterParameters(minimum_triangulation_angle=math.radians(89.0))
-    ).filter(state)
+    )
+    # Checking the reprojection errors only, as GLOMAP's rounds do, keeps them.
+    assert narrow.filter_errors(state) == 0
+    assert state.point_count == point_count
+    _ = narrow.filter(state)
     assert state.point_count == 0
 
 
