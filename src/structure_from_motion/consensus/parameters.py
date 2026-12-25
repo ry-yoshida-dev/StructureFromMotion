@@ -3,20 +3,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from sample_consensus import (
+    ConsensusEvaluator,
+    ConsensusSampling,
     IterativeRefitLocalOptimizer,
     LocalOptimizer,
     LoPlusLocalOptimizer,
-    ProsacSampler,
     ResidualCalculator,
     SACRunner,
-    Sampler,
     Solver,
     TerminationCriterion,
-    UniformSampler,
 )
-
-from .evaluator import ConsensusEvaluator
-from .sampling import ConsensusSampling
 
 
 def _final_optimizer() -> LocalOptimizer:
@@ -104,14 +100,11 @@ class ConsensusParameters:
             Most samples drawn, when fewer than :attr:`max_iterations` suffice for
             the question the run answers.
         """
-        sampler: Sampler = (
-            ProsacSampler() if self.sampling.is_ranked else UniformSampler()
-        )
         return SACRunner(
             solver=solver,
             residual_calculator=residual_calculator,
-            evaluator_config=self.evaluator.config(threshold),
-            sampler=sampler,
+            evaluator_config=self.evaluator.build(threshold),
+            sampler=self.sampling.build(),
             local_optimizer=self.local_optimizer,
             final_optimizer=self.final_optimizer,
             termination=TerminationCriterion(

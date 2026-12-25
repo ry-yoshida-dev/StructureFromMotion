@@ -1,5 +1,5 @@
-from .evaluator import ConsensusEvaluator
+from sample_consensus import ConsensusEvaluator, ConsensusSampling
+
 from .parameters import ConsensusParameters
-from .sampling import ConsensusSampling
 
 __all__ = ["ConsensusEvaluator", "ConsensusParameters", "ConsensusSampling"]

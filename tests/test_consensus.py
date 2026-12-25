@@ -27,11 +27,13 @@ from structure_from_motion import (
         (ConsensusEvaluator.LMEDS, LmedsEvaluatorConfig),
     ],
 )
-def test_evaluator_builds_its_config(
+def test_runner_uses_evaluator(
     evaluator: ConsensusEvaluator, config_type: type
 ) -> None:
-    assert isinstance(evaluator.config(0.01), config_type)
-    assert evaluator.is_threshold_used is (evaluator is not ConsensusEvaluator.LMEDS)
+    runner = ConsensusParameters(evaluator=evaluator).runner(
+        FivePointRelativePoseSolver(), EpipolarResidualCalculator(), 0.01, 7
+    )
+    assert isinstance(runner.evaluator_config, config_type)
 
 
 @pytest.mark.parametrize(
@@ -49,7 +51,6 @@ def test_runner_uses_sampling(sampling: ConsensusSampling, sampler_type: type) -
     assert isinstance(runner.sampler, sampler_type)
     assert runner.seed == 7
     assert runner.termination.max_iterations == 50
-    assert sampling.is_ranked is (sampling is ConsensusSampling.PROSAC)
 
 
 def test_runner_caps_iterations() -> None:

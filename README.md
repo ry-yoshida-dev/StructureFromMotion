@@ -12,8 +12,8 @@ The pipeline is built on [SampleConsensus](https://github.com/ry-yoshida-dev/Sam
 | `HomographyDistance` (MultiViewGeometry) | `SAMPSON`, `TRANSFER` | `TwoViewParameters` |
 | `HomographyDecompositionMethod` (MultiViewGeometry) | `FAUGERAS`, `MALIS_VARGAS` | `TwoViewParameters` |
 | `PlanarResolutionMethod` | `LOOPS_AND_NORMALS`, `PLANE_NORMALS`, `ROTATION_LOOPS` | `PlanarAmbiguityResolver` of `TwoViewParameters` |
-| `ConsensusEvaluator` | `MAGSAC_PLUS_PLUS`, `MSAC`, `RANSAC`, `LMEDS` | `ConsensusParameters` |
-| `ConsensusSampling` | `PROSAC` (by match score or track support), `UNIFORM` | `ConsensusParameters` |
+| `ConsensusEvaluator` (SampleConsensus) | `MAGSAC_PLUS_PLUS`, `MSAC`, `RANSAC`, `LMEDS` | `ConsensusParameters` |
+| `ConsensusSampling` (SampleConsensus) | `PROSAC` (by match score or track support), `UNIFORM` | `ConsensusParameters` |
 | `InitialPairMethod` | `WEIGHTED_INLIERS` (inliers weighted by triangulation angle), `MOST_CONNECTED_IMAGE` | `InitializationParameters` |
 | `NextViewMethod` | `VISIBILITY_PYRAMID` (COLMAP's score), `VISIBLE_POINT_COUNT`, `VISIBLE_POINT_RATIO` | `NextViewParameters` |
 | `P3PMethod` (MultiViewGeometry) | `LAMBDA_TWIST`, `GRUNERT` | `RegistrationParameters` |
