@@ -72,8 +72,10 @@ class GlobalMapperParameters(MapperParameters):
         GLOMAP's ``use_weight``.
     minimum_inlier_count : int, default 30
         Fewest inlier matches of a pair used for rotations, GLOMAP's
-        ``min_inlier_num``. GLOMAP's ``min_inlier_ratio`` of 0.25 of the matches
-        is not applied, since the verified pairs keep only their inliers.
+        ``min_inlier_num``. GLOMAP's ``min_inlier_ratio`` of 0.25 of the
+        putative matches is not applied here, since the verified pairs keep
+        only their inliers; ``TwoViewParameters.minimum_inlier_ratio`` applies
+        it at verification, to either mapper.
     positioning : GlobalPositioningParameters, optional
         Settings of global positioning; the defaults position cameras and points
         jointly with a Huber loss of 0.1, as GLOMAP does, but from the linear
