@@ -131,6 +131,25 @@ def test_verify_decomposes_planar_pairs() -> None:
     np.testing.assert_allclose(np.linalg.norm(geometry.candidate_normals, axis=1), 1.0)
 
 
+def test_planar_pairs_keep_the_matches_off_the_plane() -> None:
+    # As COLMAP keeps the larger inlier set of its models, a planar pair keeps
+    # the matches off the plane that the essential matrix explains, while its
+    # poses and inlier count stay those of the homography.
+    generator = np.random.default_rng(4)
+    rotation = _rotation(0.05)
+    center = np.array([0.2, 0.0, 1.0])
+    plane_first, plane_second = _plane_rays(generator, rotation, center, 180)
+    off_first, off_second = _rays(generator, rotation, center, 20)
+    first = np.concatenate((plane_first, off_first))
+    second = np.concatenate((plane_second, off_second))
+    second += generator.normal(0.0, 0.3 / 700.0, second.shape)
+    geometry, inliers = TwoViewEstimator().verify(first, second, _THRESHOLD, None)
+    assert geometry.configuration is TwoViewConfiguration.PLANAR
+    assert geometry.inlier_count <= 185
+    assert np.count_nonzero(inliers >= 180) >= 18
+    assert len(inliers) >= 195
+
+
 def test_verify_marks_too_few_matches_degenerate() -> None:
     generator = np.random.default_rng(2)
     first, second = _rays(generator, np.eye(3), np.array([1.0, 0.0, 0.0]), 10)

@@ -39,7 +39,9 @@ class TwoViewEstimator:
     essential matrix, the pair is panoramic if the baseline of the homography is
     within the noise, and planar otherwise, with its poses from the decomposition
     of the homography; else the pair is calibrated, with the pose of the essential
-    matrix. The inliers are triangulated to measure their angles. Finally, the
+    matrix. A planar pair keeps the larger of the inlier sets of the two models,
+    as COLMAP does, so that the matches off the plane join tracks too; a
+    panoramic pair keeps those of the homography. The inliers are triangulated to measure their angles. Finally, the
     two-fold ambiguity of planar pairs is resolved by the other pairs of the view
     graph.
 
@@ -170,7 +172,10 @@ class TwoViewEstimator:
         -------
         tuple[TwoViewGeometry, IndexArray]
             The geometry, with its candidate poses unresolved, and the indices of
-            the inlier matches, ascending; none when the pair is degenerate.
+            the inlier matches, ascending: of the essential matrix for a planar
+            pair when they outnumber those of the homography, which the
+            geometry's inlier count still counts; none when the pair is
+            degenerate.
         """
         parameters = self.parameters
         count = len(first_rays)
@@ -231,7 +236,18 @@ class TwoViewEstimator:
                 ratio,
             )
             if planar is not None:
-                return (planar, homography_inliers)
+                # As COLMAP keeps the larger inlier set of its models, the
+                # matches off the plane that the essential matrix explains stay;
+                # a panoramic pair, whose essential matrix is undetermined,
+                # keeps those of the homography.
+                is_essential_larger = (
+                    planar.configuration is TwoViewConfiguration.PLANAR
+                    and len(essential_inliers) > len(homography_inliers)
+                )
+                return (
+                    planar,
+                    essential_inliers if is_essential_larger else homography_inliers,
+                )
         if not is_essential or essential is None:
             return (TwoViewGeometry.degenerate(), no_inliers)
         pose = essential.model
