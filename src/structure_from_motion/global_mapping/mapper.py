@@ -16,6 +16,7 @@ from .global_refiner import GlobalRefiner
 from .global_retriangulator import GlobalRetriangulator
 from .relative_motions import RelativeMotions
 from .rotation_estimator import GlobalRotationEstimator
+from .scale_consistent_components import ScaleConsistentComponents
 from .track_positioner import TrackPositioner
 from .view_graph_calibrator import ViewGraphCalibrator
 
@@ -32,8 +33,9 @@ class GlobalMapper(Mapper):
     that agree, including planar pairs whose ambiguity the averaged rotations
     resolve, are joined into tracks anew, as GLOMAP's ``TrackEngine`` does, so
     that a dropped wrong pair fuses no tracks; their rays position the cameras
-    and points jointly; each parallel rigid component of the result starts a
-    model with the observations that agree with it; bundle adjustment with
+    and points jointly; each parallel rigid component of the result, split
+    where only points at inconsistent depths hold it together, starts a model
+    with the observations that agree with it; bundle adjustment with
     GLOMAP's schedule of filters refines it; and, as GLOMAP's
     ``RetriangulateTracks`` does, its points are triangulated anew from every
     verified pair, so that the pairs averaging dropped close the loops they
@@ -61,6 +63,9 @@ class GlobalMapper(Mapper):
         into the tracks of the models.
     track_positioner : TrackPositioner
         Global positioning and the start of each model.
+    components : ScaleConsistentComponents
+        The split of the rigid components of the positioning, each of which
+        starts a model.
     refiner : GlobalRefiner
         Bundle adjustment and filtering of each positioned model.
     retriangulator : GlobalRetriangulator
@@ -89,6 +94,7 @@ class GlobalMapper(Mapper):
     rotation_estimator: GlobalRotationEstimator
     agreeing_pairs: AgreeingPairs
     track_positioner: TrackPositioner
+    components: ScaleConsistentComponents
     refiner: GlobalRefiner
     retriangulator: GlobalRetriangulator
     image_filter: ImageFilter
@@ -143,9 +149,16 @@ class GlobalMapper(Mapper):
             positioned = self.track_positioner.position(
                 ModelState(trusted, np.ones(image_count, dtype=np.bool_)), estimate
             )
+            is_agreeing = self.track_positioner.agreeing(trusted, positioned)
+            components = self.components.component_images(
+                positioned,
+                trusted.observations.image_indices[positioned.observations],
+                is_agreeing,
+                2,
+            )
         minimum_size = self.minimum_kept_size(self.minimum_model_size, image_count)
         states: list[ModelState] = []
-        for images in positioned.component_images(2):
+        for images in components:
             # As the incremental mapper, the first model is kept whatever its
             # size; the components come largest first, so after it none that
             # is already too small can give a model.

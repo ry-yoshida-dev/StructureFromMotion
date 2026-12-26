@@ -8,6 +8,7 @@ from .positioned_tracks import PositionedTracks
 from .relative_motions import RelativeMotions
 from .rotation_estimate import RotationEstimate
 from .rotation_estimator import GlobalRotationEstimator
+from .scale_consistent_components import ScaleConsistentComponents
 from .track_positioner import TrackPositioner
 from .view_graph_calibrator import ViewGraphCalibrator
 
@@ -22,6 +23,7 @@ __all__ = [
     "PositionedTracks",
     "RelativeMotions",
     "RotationEstimate",
+    "ScaleConsistentComponents",
     "TrackPositioner",
     "ViewGraphCalibrator",
 ]

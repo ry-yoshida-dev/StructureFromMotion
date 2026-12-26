@@ -7,9 +7,10 @@ from typing import cast, override
 
 import numpy as np
 import pytest
-from array_type import BoolArray, Float64Array
+from array_type import BoolArray, Float64Array, IntegerArray
 from multi_view_geometry import (
     GlobalPositioningParameters,
+    GlobalPositions,
     RandomPositionInitializer,
     RotationAveragingParameters,
 )
@@ -34,6 +35,7 @@ from structure_from_motion import (
     PositionedTracks,
     RelativeMotions,
     RotationEstimate,
+    ScaleConsistentComponents,
     StageTimer,
     StructureFromMotionParameters,
     StructureFromMotionPipeline,
@@ -565,6 +567,88 @@ def test_each_rigid_component_of_one_rotation_component_starts_a_model(
     assert images == [list(range(8)), list(range(8, 16))]
 
 
+def _collapsed_positions() -> tuple[PositionedTracks, IntegerArray]:
+    """
+    One rigid component whose four first cameras shrank to a thousandth of its size.
+
+    Each group sees ten points of its own at the depths of its cameras, and
+    the last shrunk camera sees five more with the others, far beyond its
+    other depths but at depths of the others; every ray agrees.
+    """
+    generator = np.random.default_rng(7)
+    shrunk = 1e-3 * generator.normal(size=(4, 3))
+    full = np.array([[3.0, 0.0, 0.0], [3.0, 1.0, 0.0]])
+    centers = np.concatenate((shrunk, full))
+    shrunk_points = 5e-3 * generator.normal(size=(10, 3))
+    full_points = full.mean(axis=0) + generator.normal(size=(10, 3))
+    far_points = np.array([0.0, 50.0, 0.0]) + generator.normal(size=(5, 3))
+    points = np.concatenate((shrunk_points, full_points, far_points))
+    images = np.concatenate(
+        (np.repeat(np.arange(4), 10), np.repeat([4, 5], 10), np.repeat([3, 4, 5], 5))
+    )
+    observation_points = np.concatenate(
+        (
+            np.tile(np.arange(10), 4),
+            np.tile(np.arange(10, 20), 2),
+            np.tile(np.arange(20, 25), 3),
+        )
+    )
+    observation_count = len(images)
+    positions = GlobalPositions(
+        centers=centers,
+        points=points,
+        is_camera_determined=np.ones(6, dtype=np.bool_),
+        is_point_determined=np.ones(25, dtype=np.bool_),
+        camera_component_indices=np.zeros(6, dtype=np.int64),
+        is_rigidity_checked=True,
+        observation_residual_angles=np.zeros(observation_count),
+        observation_scales=np.ones(observation_count),
+        direction_residual_angles=np.empty(0),
+        direction_scales=np.empty(0),
+        cost=0.0,
+        iterations=1,
+        is_converged=True,
+    )
+    positioned = PositionedTracks(
+        positions=positions,
+        observations=np.arange(observation_count),
+        observation_points=observation_points,
+        point_tracks=np.arange(25),
+    )
+    return positioned, images
+
+
+@pytest.mark.parametrize(
+    ("max_depth_ratio", "expected"),
+    [(100.0, [[0, 1, 2, 3], [4, 5]]), (math.inf, [[0, 1, 2, 3, 4, 5]])],
+)
+def test_points_at_inconsistent_depths_hold_no_component_together(
+    max_depth_ratio: float, expected: list[list[int]]
+) -> None:
+    # In ETH3D's meadow, positioning shrank the cameras whose rotations agreed
+    # while two cameras 6 degrees off kept their size, held by far points.
+    positioned, images = _collapsed_positions()
+    components = ScaleConsistentComponents(
+        max_depth_ratio=max_depth_ratio
+    ).component_images(positioned, images, np.ones(len(images), dtype=np.bool_), 2)
+    assert [cast(list[int], c.tolist()) for c in components] == expected
+
+
+def test_too_few_shared_points_link_no_images() -> None:
+    positioned, images = _collapsed_positions()
+    is_agreeing = np.ones(len(images), dtype=np.bool_)
+    components = ScaleConsistentComponents(
+        minimum_shared_point_count=16
+    ).component_images(positioned, images, is_agreeing, 1)
+    assert [len(c) for c in components] == [1] * 6
+    # Observations that disagree link nothing either.
+    is_agreeing[images >= 4] = False
+    components = ScaleConsistentComponents().component_images(
+        positioned, images, is_agreeing, 2
+    )
+    assert [cast(list[int], c.tolist()) for c in components] == [[0, 1, 2, 3]]
+
+
 @dataclass(frozen=True)
 class _SpoilingAdjuster(ModelAdjuster):
     """An adjuster that moves nothing but spoils ``tracks`` on its first call."""
@@ -644,6 +728,11 @@ def test_settings_are_validated() -> None:
             FilterParameters(),
             refinement_change_ratio=0.0,
         )
+    for ratio in (0.5, math.nan):
+        with pytest.raises(ValueError, match="max depth ratio"):
+            _ = ScaleConsistentComponents(max_depth_ratio=ratio)
+    with pytest.raises(ValueError, match="minimum shared point count"):
+        _ = GlobalMapperParameters(minimum_shared_point_count=0)
     with pytest.raises(ValueError, match="minimum inlier ratio"):
         _ = GlobalMapperParameters(minimum_inlier_ratio=1.5)
     with pytest.raises(ValueError, match="minimum model size"):

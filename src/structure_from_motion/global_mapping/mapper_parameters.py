@@ -23,6 +23,7 @@ from .global_refiner import GlobalRefiner
 from .global_retriangulator import GlobalRetriangulator
 from .mapper import GlobalMapper
 from .rotation_estimator import GlobalRotationEstimator
+from .scale_consistent_components import ScaleConsistentComponents
 from .track_positioner import TrackPositioner
 from .view_graph_calibrator import ViewGraphCalibrator
 
@@ -101,6 +102,15 @@ class GlobalMapperParameters(MapperParameters):
     minimum_image_observation_count : int, default 50
         Fewest observations of an image kept in the positioning, or all of
         them; GLOMAP has no such floor, as it keeps whole tracks.
+    max_depth_ratio : float, default 100.0
+        Largest ratio between an observation's depth and the median depth of
+        its image for the observation to link its image to others when the
+        rigid components of the positioning are split (see
+        :class:`ScaleConsistentComponents`); infinity links by every agreeing
+        observation. GLOMAP has no such split.
+    minimum_shared_point_count : int, default 5
+        Fewest points with consistent observations that link two images in that
+        split, the fewest that GLOMAP's optional pruning counts for a pair.
     adjustment : AdjustmentParameters, optional
         Bundle adjustment; the global adjuster defaults to GLOMAP's Huber loss
         of one standard deviation (``thres_loss_function``) and 200 iterations
@@ -169,6 +179,8 @@ class GlobalMapperParameters(MapperParameters):
     uncalibrated_angle_factor: float = 2.0
     max_track_length: int = 25
     minimum_image_observation_count: int = 50
+    max_depth_ratio: float = 100.0
+    minimum_shared_point_count: int = 5
     adjustment: AdjustmentParameters = field(default_factory=_adjustment)
     triangulation: TriangulationParameters = field(default_factory=_triangulation)
     filtering: FilterParameters = field(default_factory=_filtering)
@@ -224,6 +236,10 @@ class GlobalMapperParameters(MapperParameters):
                 uncalibrated_angle_factor=self.uncalibrated_angle_factor,
                 max_track_length=self.max_track_length,
                 minimum_image_observation_count=self.minimum_image_observation_count,
+            ),
+            components=ScaleConsistentComponents(
+                max_depth_ratio=self.max_depth_ratio,
+                minimum_shared_point_count=self.minimum_shared_point_count,
             ),
             refiner=GlobalRefiner(
                 adjuster=ModelAdjuster(parameters=self.adjustment),

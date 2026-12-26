@@ -17,6 +17,7 @@ from .global_mapping import (
     PositionedTracks,
     RelativeMotions,
     RotationEstimate,
+    ScaleConsistentComponents,
     TrackPositioner,
     ViewGraphCalibrator,
 )
@@ -136,6 +137,7 @@ __all__ = [
     "RotationEstimate",
     "RotationLoopPlanarConsistency",
     "RotationLoops",
+    "ScaleConsistentComponents",
     "StageTimer",
     "StageTimings",
     "StructureFromMotionParameters",

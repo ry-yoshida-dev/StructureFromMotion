@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import cast
 
 import numpy as np
-from array_type import Float64Array, IntegerArray
+from array_type import BoolArray, Float64Array, IntegerArray
 from multi_view_geometry import (
     GlobalPositioner,
     GlobalPositioningParameters,
@@ -183,7 +183,7 @@ class TrackPositioner:
         estimate : RotationEstimate
             The averaged rotations.
         images : IntegerArray
-            The images of one rigid component.
+            The images of one component of the positioning.
         """
         positions = positioned.positions
         for image in cast(list[int], images.tolist()):
@@ -192,7 +192,38 @@ class TrackPositioner:
             state.register(image, rotation, -rotation @ center)
         is_member = np.zeros(state.graph.image_count, dtype=np.bool_)
         is_member[images] = True
-        graph = state.graph
+        observation_images = state.graph.observations.image_indices[
+            positioned.observations
+        ]
+        points = positioned.observation_points
+        is_kept = is_member[observation_images] & self.agreeing(state.graph, positioned)
+        counts = np.bincount(points[is_kept], minlength=len(positioned.point_tracks))
+        is_point_kept = counts >= 2
+        is_kept &= is_point_kept[points]
+        kept_points = np.flatnonzero(is_point_kept)
+        state.add_points(
+            positioned.point_tracks[kept_points],
+            positions.points[kept_points],
+            positioned.observations[is_kept],
+        )
+
+    def agreeing(
+        self, graph: CorrespondenceGraph, positioned: PositionedTracks
+    ) -> BoolArray:
+        """
+        Return whether each observation of the positioning agrees with its point, (M,).
+
+        An observation agrees when its point is determined and within the
+        angle of its ray, twice it in cameras whose focal length is not known.
+
+        Parameters
+        ----------
+        graph : CorrespondenceGraph
+            The graph whose observations were positioned.
+        positioned : PositionedTracks
+            The result of :meth:`position`.
+        """
+        positions = positioned.positions
         observation_images = graph.observations.image_indices[positioned.observations]
         is_known = graph.is_focal_length_known[
             graph.keypoints.image_intrinsics[observation_images]
@@ -202,20 +233,8 @@ class TrackPositioner:
             self.max_angle_error,
             self.uncalibrated_angle_factor * self.max_angle_error,
         )
-        points = positioned.observation_points
-        is_kept = (
-            is_member[observation_images]
-            & positions.is_point_determined[points]
-            & np.less_equal(positions.observation_residual_angles, limits)
-        )
-        counts = np.bincount(points[is_kept], minlength=len(positioned.point_tracks))
-        is_point_kept = counts >= 2
-        is_kept &= is_point_kept[points]
-        kept_points = np.flatnonzero(is_point_kept)
-        state.add_points(
-            positioned.point_tracks[kept_points],
-            positions.points[kept_points],
-            positioned.observations[is_kept],
+        return positions.is_point_determined[positioned.observation_points] & (
+            np.less_equal(positions.observation_residual_angles, limits)
         )
 
     @staticmethod
