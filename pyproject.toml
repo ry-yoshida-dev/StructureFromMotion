@@ -23,14 +23,14 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=2.2",
-    "array-type @ git+https://github.com/ry-yoshida-dev/ArrayType.git",
-    "rotation @ git+https://github.com/ry-yoshida-dev/Rotation.git",
-    "handedness-rotation @ git+https://github.com/ry-yoshida-dev/HandednessRotation.git@v0.1.0",
-    "camera-parameter @ git+https://github.com/ry-yoshida-dev/CameraParameter.git@v0.3.1",
-    "sample-consensus @ git+https://github.com/ry-yoshida-dev/SampleConsensus.git@e5fb32c4a041ca57e47dc8b05f720fe75e729f17",
-    "multi-view-geometry @ git+https://github.com/ry-yoshida-dev/MultiViewGeometry.git@67748b9e50f930ecfc90d68f3f403ea5f2971649",
-    "view-graph @ git+https://github.com/ry-yoshida-dev/ViewGraph.git",
-    "bundle-adjustment @ git+https://github.com/ry-yoshida-dev/BundleAdjustment.git",
+    "array-type>=0.1.0",
+    "rotation>=0.1.0",
+    "handedness-rotation>=0.1.1",
+    "camera-parameter>=0.3.2",
+    "sample-consensus>=0.2.1",
+    "multi-view-geometry>=0.2.0",
+    "view-graph>=0.1.0",
+    "bundle-adjustment>=0.1.0",
 ]
 
 [project.urls]
@@ -45,6 +45,21 @@ structure_from_motion = ["py.typed"]
 
 [tool.uv]
 exclude-newer = "7 days"
+exclude-newer-package = {array-sampling = false, array-type = false, bundle-adjustment = false, camera-parameter = false, cartesian-axis-3d = false, dataclass-initializer = false, dictconfig-handler = false, handedness-rotation = false, multi-view-geometry = false, rotation = false, sample-consensus = false, units = false, view-graph = false}
+
+[[tool.uv.index]]
+name = "ry-yoshida-dev"
+url = "https://ry-yoshida-dev.github.io/python-index/simple/"
+
+[tool.uv.sources]
+array-type = {index = "ry-yoshida-dev"}
+bundle-adjustment = {index = "ry-yoshida-dev"}
+camera-parameter = {index = "ry-yoshida-dev"}
+handedness-rotation = {index = "ry-yoshida-dev"}
+multi-view-geometry = {index = "ry-yoshida-dev"}
+rotation = {index = "ry-yoshida-dev"}
+sample-consensus = {index = "ry-yoshida-dev"}
+view-graph = {index = "ry-yoshida-dev"}
 
 [dependency-groups]
 dev = [
