@@ -19,7 +19,7 @@ from multi_view_geometry import (
     ViewRays,
 )
 from rotation import RotationMatrix
-from sample_consensus import ConsensusResult
+from sample_consensus import ConsensusResult, TerminationCriterion
 from view_graph import ImagePair, ViewGraph
 
 from ..features import AngularResolution, KeypointTable, MatchedImages
@@ -185,16 +185,23 @@ class TwoViewEstimator:
         )
         data = RayPairs(first_rays[order], second_rays[order])
         consensus = parameters.consensus
-        essential = consensus.runner(
-            parameters.method.solver(parameters.distance),
-            EpipolarResidualCalculator(distance=parameters.distance),
-            threshold,
-            self.seed,
-        ).try_run(data)
-        essential_inliers = self._inliers(essential, order)
         minimum_count = max(
             parameters.minimum_inlier_count, parameters.minimum_inlier_ratio * count
         )
+        solver = parameters.method.solver(parameters.distance)
+        # The pair is kept only with the minimum count of inliers, so drawing stops
+        # once a model with that many would have been found at the confidence: a
+        # few hundred samples instead of thousands on pairs that are degenerate.
+        essential = consensus.runner(
+            solver,
+            EpipolarResidualCalculator(distance=parameters.distance),
+            threshold,
+            self.seed,
+            self._iterations_to_find(
+                minimum_count, count, solver.sample_size, consensus.confidence
+            ),
+        ).try_run(data)
+        essential_inliers = self._inliers(essential, order)
         is_essential = len(essential_inliers) >= minimum_count
         homography, homography_inliers = self._homography(
             first_rays,
@@ -202,6 +209,7 @@ class TwoViewEstimator:
             order,
             essential_inliers if is_essential else None,
             threshold,
+            minimum_count,
         )
         is_homography = len(homography_inliers) >= minimum_count
         ratio = (
@@ -305,30 +313,26 @@ class TwoViewEstimator:
         order: IndexArray,
         essential_inliers: IndexArray | None,
         threshold: float,
+        minimum_count: float,
     ) -> tuple[ConsensusResult[HomographyMatrix] | None, IndexArray]:
         # The homography of the matches and its inliers, ascending. Only the ratio
         # of its inliers to those of a valid essential matrix matters then, so it is
         # fitted to those inliers, and drawing stops once a homography explaining
         # the planar inlier ratio of them would have been found at the confidence:
         # a handful of samples instead of thousands on scenes that are not planar.
+        # Without a valid essential matrix, only a homography with the minimum count
+        # of inliers matters, and drawing stops once one would have been found.
         parameters = self.parameters
         consensus = parameters.homography_consensus
         solver = HomographySolver(distance=parameters.homography_distance)
-        runner_iterations: int | None = None
         if essential_inliers is None:
             rows = order
+            required = minimum_count
         else:
             is_inlier = np.zeros(len(first_rays), dtype=np.bool_)
             is_inlier[essential_inliers] = True
             rows = order[is_inlier[order]]
-            outlier_free = parameters.planar_inlier_ratio**solver.sample_size
-            runner_iterations = (
-                math.ceil(
-                    math.log(1.0 - consensus.confidence) / math.log1p(-outlier_free)
-                )
-                if outlier_free < 1.0
-                else 1
-            )
+            required = parameters.planar_inlier_ratio * len(rows)
         if len(rows) < solver.sample_size:
             return (None, np.empty(0, dtype=np.intp))
         homography = consensus.runner(
@@ -336,9 +340,31 @@ class TwoViewEstimator:
             HomographyResidualCalculator(distance=parameters.homography_distance),
             threshold,
             self.seed,
-            runner_iterations,
+            self._iterations_to_find(
+                required, len(rows), solver.sample_size, consensus.confidence
+            ),
         ).try_run(RayPairs(first_rays[rows], second_rays[rows]))
         return (homography, self._inliers(homography, rows))
+
+    @staticmethod
+    def _iterations_to_find(
+        inlier_count: float, row_count: int, sample_size: int, confidence: float
+    ) -> int | None:
+        # Samples after which a model with ``inlier_count`` inliers among the rows
+        # would have been drawn from an all-inlier sample at the confidence; None
+        # when no sample can be all-inlier.
+        probability = float(
+            TerminationCriterion.all_inlier_probability(
+                np.array(math.ceil(inlier_count), dtype=np.float64),
+                np.array(row_count, dtype=np.float64),
+                sample_size,
+            )
+        )
+        if probability <= 0.0:
+            return None
+        if probability >= 1.0:
+            return 1
+        return math.ceil(math.log1p(-confidence) / math.log1p(-probability))
 
     @staticmethod
     def _inliers[ModelT](

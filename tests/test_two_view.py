@@ -10,6 +10,7 @@ from multi_view_geometry import (
     EightPointRelativePoseSolver,
     FivePointRelativePoseSolver,
 )
+from sample_consensus import ConsensusResult, SACRunner
 
 from structure_from_motion import (
     CorrespondenceGraph,
@@ -139,6 +140,37 @@ def test_verify_marks_too_few_matches_degenerate() -> None:
     assert not geometry.configuration.is_verified
     assert geometry.pose is None
     assert len(inliers) == 0
+
+
+def test_verify_stops_sampling_once_the_minimum_inlier_count_would_be_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Unrelated rays support no geometry. A model with the 15 inliers that keep a
+    # pair among these 30 matches would be drawn within 432 five-point samples at
+    # the confidence of 0.9999, so neither run needs the 10,000 of its cap.
+    generator = np.random.default_rng(5)
+    first = generator.normal(size=(30, 3))
+    first /= np.linalg.norm(first, axis=1, keepdims=True)
+    second = generator.normal(size=(30, 3))
+    second /= np.linalg.norm(second, axis=1, keepdims=True)
+    iterations: list[int] = []
+    try_run = SACRunner[object, object].try_run
+
+    def recording_try_run(
+        runner: SACRunner[object, object], data: object
+    ) -> ConsensusResult[object] | None:
+        result = try_run(runner, data)
+        if result is not None:
+            iterations.append(result.iteration_count)
+        return result
+
+    monkeypatch.setattr(SACRunner, "try_run", recording_try_run)
+    geometry, inliers = TwoViewEstimator().verify(first, second, _THRESHOLD, None)
+    assert geometry.configuration is TwoViewConfiguration.DEGENERATE
+    assert len(inliers) == 0
+    assert len(iterations) == 2
+    assert iterations[0] <= 432 + 64
+    assert max(iterations) < 1000
 
 
 def test_estimate_keeps_only_true_matches(
