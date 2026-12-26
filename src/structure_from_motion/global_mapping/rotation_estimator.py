@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 
@@ -39,12 +40,15 @@ class GlobalRotationEstimator:
         Rounds of averaging and filtering.
     is_weighted : bool, default False
         Whether each motion is weighted by its inlier count; GLOMAP's
-        ``RotationEstimatorOptions::use_weight`` is off by default.
+        ``RotationEstimatorOptions::use_weight`` is off by default. It sets the
+        ``is_weighted`` of ``averaging``, which supplies the weights.
 
     Raises
     ------
     ValueError
-        If the angle is not positive and finite or the round count not positive.
+        If the angle is not positive and finite, the round count not positive,
+        or ``averaging`` is weighted while ``is_weighted`` is not, since only
+        ``is_weighted`` supplies the weights.
     """
 
     averaging: RotationAveragingParameters = field(
@@ -64,6 +68,11 @@ class GlobalRotationEstimator:
             raise ValueError(
                 f"Invalid round count: must be positive, got {self.round_count}."
             )
+        if self.averaging.is_weighted and not self.is_weighted:
+            raise ValueError(
+                "Invalid averaging: weighted averaging takes the inlier counts that "
+                + "is_weighted supplies, so set is_weighted instead."
+            )
 
     def estimate(self, motions: RelativeMotions, image_count: int) -> RotationEstimate:
         """
@@ -76,7 +85,9 @@ class GlobalRotationEstimator:
         image_count : int
             Number of images N.
         """
-        averager = GlobalRotationAverager(self.averaging)
+        averager = GlobalRotationAverager(
+            dataclasses.replace(self.averaging, is_weighted=self.is_weighted)
+        )
         is_kept = np.ones(motions.count, dtype=np.bool_)
         rotations = np.full((image_count, 3, 3), np.nan)
         for _ in range(self.round_count):

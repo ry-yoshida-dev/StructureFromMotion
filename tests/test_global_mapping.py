@@ -8,7 +8,11 @@ from typing import cast, override
 import numpy as np
 import pytest
 from array_type import BoolArray, Float64Array
-from multi_view_geometry import GlobalPositioningParameters, RandomPositionInitializer
+from multi_view_geometry import (
+    GlobalPositioningParameters,
+    RandomPositionInitializer,
+    RotationAveragingParameters,
+)
 from view_graph import ImagePair, ViewGraph
 
 from structure_from_motion import (
@@ -200,6 +204,65 @@ def test_rotation_averaging_drops_a_wrong_motion(
     )
     errors = [AgreeingPairs.angle(rotation, relative[0]) for rotation in relative]
     assert math.degrees(max(errors)) < 0.1
+
+
+def _turn(axis: int, degrees: float) -> Float64Array:
+    angle = math.radians(degrees)
+    first, second = [k for k in range(3) if k != axis]
+    turn = np.eye(3)
+    turn[first, first] = turn[second, second] = math.cos(angle)
+    turn[first, second] = -math.sin(angle)
+    turn[second, first] = math.sin(angle)
+    return turn
+
+
+def _star_with_wrong_weak_motions() -> tuple[RelativeMotions, list[Float64Array]]:
+    # Five cameras joined by every exact motion with 100 inliers, and a sixth
+    # joined to two of them exactly and to the other three by weak motions of 10
+    # inliers that agree on a rotation 20 degrees off: more motions vote for the
+    # wrong rotation of the sixth camera, but fewer inliers.
+    angles = cast(
+        list[float], np.random.default_rng(3).uniform(-40.0, 40.0, 6).tolist()
+    )
+    rotations = [_turn(k % 3, angle) for k, angle in enumerate(angles)]
+    pairs = [(i, j) for i in range(5) for j in range(i + 1, 5)]
+    pairs += [(0, 5), (1, 5), (2, 5), (3, 5), (4, 5)]
+    wrong = _turn(2, 20.0)
+    relative = [rotations[j] @ np.transpose(rotations[i]) for i, j in pairs]
+    for k in (-3, -2, -1):
+        relative[k] = wrong @ rotations[5] @ np.transpose(rotations[pairs[k][0]])
+    counts = np.full(len(pairs), 100)
+    counts[-3:] = 10
+    motions = RelativeMotions(
+        pair_indices=np.arange(len(pairs)),
+        pairs=np.array(pairs),
+        rotations=np.stack(relative),
+        translations=np.zeros((len(pairs), 3)),
+        is_translation_determined=np.zeros(len(pairs), dtype=np.bool_),
+        inlier_counts=counts,
+    )
+    return (motions, rotations)
+
+
+@pytest.mark.parametrize(("is_weighted", "is_right"), [(True, True), (False, False)])
+def test_weighted_rotation_averaging_trusts_the_motions_with_more_inliers(
+    is_weighted: bool, is_right: bool
+) -> None:
+    motions, rotations = _star_with_wrong_weak_motions()
+    estimate = GlobalRotationEstimator(is_weighted=is_weighted).estimate(motions, 6)
+    estimated = cast(list[Float64Array], list(estimate.rotations))
+    error = AgreeingPairs.angle(
+        estimated[5] @ np.transpose(estimated[0]),
+        rotations[5] @ np.transpose(rotations[0]),
+    )
+    assert (math.degrees(error) < 1.0) is is_right
+
+
+def test_only_the_estimator_supplies_the_rotation_weights() -> None:
+    with pytest.raises(ValueError, match="is_weighted"):
+        _ = GlobalRotationEstimator(
+            averaging=RotationAveragingParameters(is_weighted=True)
+        )
 
 
 def test_the_tracks_are_joined_anew_from_the_trusted_pairs(
