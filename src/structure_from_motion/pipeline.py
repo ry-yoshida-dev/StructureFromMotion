@@ -31,7 +31,9 @@ class StructureFromMotionPipeline:
         default_factory=StructureFromMotionParameters
     )
 
-    def reconstruct(self, images: MatchedImages) -> MappingResult:
+    def reconstruct(
+        self, images: MatchedImages, timer: StageTimer | None = None
+    ) -> MappingResult:
         """
         Reconstruct the models of ``images``.
 
@@ -39,8 +41,12 @@ class StructureFromMotionPipeline:
         ----------
         images : MatchedImages
             Intrinsics, keypoints, and putative matches.
+        timer : StageTimer | None, optional
+            Timer of the stages, a new one by default; a subclass that overrides
+            ``measure`` sees every stage as it starts, for example to show
+            progress.
         """
-        timer = StageTimer()
+        timer = StageTimer() if timer is None else timer
         graph = self.correspondences(images, timer)
         parameters = self.parameters
         mapper = parameters.mapper.build_mapper(parameters.seed)

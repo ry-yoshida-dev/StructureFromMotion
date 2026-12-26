@@ -41,6 +41,7 @@ from .lens import Lens
 from .match_scoring import MatchScoring
 from .outlier_structure import OutlierStructure
 from .point_layout import PointLayout
+from .recording_stage_timer import RecordingStageTimer
 from .scenarios import SCENARIOS, degenerate_inputs
 from .scene_generator import SceneGenerator
 from .synthetic_scene import SyntheticScene
@@ -115,6 +116,16 @@ def test_deterministic(small_scene: SyntheticScene) -> None:
     assert np.array_equal(first.rotations, second.rotations)
     assert np.array_equal(first.translations, second.translations)
     assert np.array_equal(first.points, second.points)
+
+
+def test_a_given_timer_sees_every_stage(small_scene: SyntheticScene) -> None:
+    timer = RecordingStageTimer()
+    result = StructureFromMotionPipeline().reconstruct(small_scene.images, timer)
+    assert timer.started[:2] == [
+        MappingStage.TWO_VIEW_ESTIMATION,
+        MappingStage.CORRESPONDENCE_GRAPH,
+    ]
+    assert set(timer.started) <= set(result.timings.seconds)
 
 
 @pytest.mark.parametrize(

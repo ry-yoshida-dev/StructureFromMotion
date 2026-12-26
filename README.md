@@ -81,4 +81,4 @@ print(round(model.mean_reprojection_error, 1))  # 0.6
 print(result.timings.total > 0.0)  # True
 ```
 
-Each model holds its intrinsics, world-to-camera poses, points, and observations; `model.bundle_adjustment_problem()` returns it as a BundleAdjustment problem for further refinement or covariances.
+Each model holds its intrinsics, world-to-camera poses, points, and observations; `model.bundle_adjustment_problem()` returns it as a BundleAdjustment problem for further refinement or covariances. To follow a long reconstruction, pass `reconstruct` a subclass of `StageTimer` whose `measure` sees every stage as it starts.

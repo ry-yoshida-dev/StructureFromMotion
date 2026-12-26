@@ -13,6 +13,7 @@ Pytest suite for the `structure_from_motion` package. Synthetic scenes with know
 | [synthetic_scene.py](synthetic_scene.py) | `SyntheticScene`: matched images with their true poses and points |
 | [camera_layout.py](camera_layout.py) | `CameraLayout`: orbit, forward motion, or aerial strip |
 | [point_layout.py](point_layout.py) | `PointLayout`: volume or plane |
+| [recording_stage_timer.py](recording_stage_timer.py) | `RecordingStageTimer`: a stage timer that records the stages as they start |
 | [lens.py](lens.py) | `Lens`: pinhole, radial-tangential, or fisheye cameras |
 | [axis_rotation.py](axis_rotation.py) | `AxisRotation`: rotations about a coordinate axis to perturb poses |
 | [ring_scene.py](ring_scene.py) | `RingScene`: a ring of cameras with short tracks and a given focal length, or around a half-turn symmetric scene with wrong pairs |
