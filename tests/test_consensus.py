@@ -3,47 +3,45 @@ from __future__ import annotations
 import pytest
 from multi_view_geometry import EpipolarResidualCalculator, FivePointRelativePoseSolver
 from sample_consensus import (
-    LmedsEvaluatorConfig,
-    MagsacEvaluatorConfig,
-    MsacEvaluatorConfig,
+    LmedsEvaluatorParameters,
+    MagsacEvaluatorParameters,
+    MsacEvaluatorParameters,
     ProsacSampler,
-    RansacEvaluatorConfig,
+    RansacEvaluatorParameters,
     UniformSampler,
 )
 
 from structure_from_motion import (
-    ConsensusEvaluator,
     ConsensusParameters,
-    ConsensusSampling,
+    EvaluatorMethod,
+    SamplerMethod,
 )
 
 
 @pytest.mark.parametrize(
     ("evaluator", "config_type"),
     [
-        (ConsensusEvaluator.MAGSAC_PLUS_PLUS, MagsacEvaluatorConfig),
-        (ConsensusEvaluator.MSAC, MsacEvaluatorConfig),
-        (ConsensusEvaluator.RANSAC, RansacEvaluatorConfig),
-        (ConsensusEvaluator.LMEDS, LmedsEvaluatorConfig),
+        (EvaluatorMethod.MAGSAC_PLUS_PLUS, MagsacEvaluatorParameters),
+        (EvaluatorMethod.MSAC, MsacEvaluatorParameters),
+        (EvaluatorMethod.RANSAC, RansacEvaluatorParameters),
+        (EvaluatorMethod.LMEDS, LmedsEvaluatorParameters),
     ],
 )
-def test_runner_uses_evaluator(
-    evaluator: ConsensusEvaluator, config_type: type
-) -> None:
+def test_runner_uses_evaluator(evaluator: EvaluatorMethod, config_type: type) -> None:
     runner = ConsensusParameters(evaluator=evaluator).runner(
         FivePointRelativePoseSolver(), EpipolarResidualCalculator(), 0.01, 7
     )
-    assert isinstance(runner.evaluator_config, config_type)
+    assert isinstance(runner.evaluator, config_type)
 
 
 @pytest.mark.parametrize(
     ("sampling", "sampler_type"),
     [
-        (ConsensusSampling.PROSAC, ProsacSampler),
-        (ConsensusSampling.UNIFORM, UniformSampler),
+        (SamplerMethod.PROSAC, ProsacSampler),
+        (SamplerMethod.UNIFORM, UniformSampler),
     ],
 )
-def test_runner_uses_sampling(sampling: ConsensusSampling, sampler_type: type) -> None:
+def test_runner_uses_sampling(sampling: SamplerMethod, sampler_type: type) -> None:
     parameters = ConsensusParameters(sampling=sampling, max_iterations=50)
     runner = parameters.runner(
         FivePointRelativePoseSolver(), EpipolarResidualCalculator(), 0.01, 7

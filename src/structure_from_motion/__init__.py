@@ -1,4 +1,4 @@
-from .consensus import ConsensusEvaluator, ConsensusParameters, ConsensusSampling
+from .consensus import ConsensusParameters, EvaluatorMethod, SamplerMethod
 from .correspondence import (
     CorrespondenceGraph,
     CorrespondenceGraphBuilder,
@@ -81,13 +81,12 @@ __all__ = [
     "AdjustmentScheduler",
     "AgreeingPairs",
     "AngularResolution",
-    "ConsensusEvaluator",
     "ConsensusParameters",
-    "ConsensusSampling",
     "ConsistentMatches",
     "CorrespondenceGraph",
     "CorrespondenceGraphBuilder",
     "CorrespondenceParameters",
+    "EvaluatorMethod",
     "FilterParameters",
     "GlobalMapper",
     "GlobalMapperParameters",
@@ -137,6 +136,7 @@ __all__ = [
     "RotationEstimate",
     "RotationLoopPlanarConsistency",
     "RotationLoops",
+    "SamplerMethod",
     "ScaleConsistentComponents",
     "StageTimer",
     "StageTimings",

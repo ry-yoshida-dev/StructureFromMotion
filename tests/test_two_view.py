@@ -10,7 +10,7 @@ from multi_view_geometry import (
     EightPointRelativePoseSolver,
     FivePointRelativePoseSolver,
 )
-from sample_consensus import ConsensusResult, SACRunner
+from sample_consensus import ConsensusResult, IndexArray, SACRunner
 
 from structure_from_motion import (
     CorrespondenceGraph,
@@ -176,9 +176,11 @@ def test_verify_stops_sampling_once_the_minimum_inlier_count_would_be_found(
     try_run = SACRunner[object, object].try_run
 
     def recording_try_run(
-        runner: SACRunner[object, object], data: object
+        runner: SACRunner[object, object],
+        data: object,
+        ordering: IndexArray | None = None,
     ) -> ConsensusResult[object] | None:
-        result = try_run(runner, data)
+        result = try_run(runner, data, ordering)
         if result is not None:
             iterations.append(result.iteration_count)
         return result

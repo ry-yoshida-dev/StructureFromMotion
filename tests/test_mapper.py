@@ -10,9 +10,8 @@ from array_type import Float64Array, IntegerArray
 from view_graph import ImagePair, ViewGraph
 
 from structure_from_motion import (
-    ConsensusEvaluator,
     ConsensusParameters,
-    ConsensusSampling,
+    EvaluatorMethod,
     ImageRegistrar,
     IncrementalMapper,
     IncrementalMapperParameters,
@@ -29,6 +28,7 @@ from structure_from_motion import (
     PlanarResolutionMethod,
     RegistrationParameters,
     RelativePoseMethod,
+    SamplerMethod,
     StageTimer,
     StructureFromMotionParameters,
     StructureFromMotionPipeline,
@@ -126,8 +126,8 @@ def test_deterministic(small_scene: SyntheticScene) -> None:
         StructureFromMotionParameters(
             two_view=TwoViewParameters(
                 consensus=ConsensusParameters(
-                    evaluator=ConsensusEvaluator.MSAC,
-                    sampling=ConsensusSampling.UNIFORM,
+                    evaluator=EvaluatorMethod.MSAC,
+                    sampling=SamplerMethod.UNIFORM,
                 )
             )
         ),
@@ -138,7 +138,7 @@ def test_deterministic(small_scene: SyntheticScene) -> None:
                 ),
                 next_view=NextViewParameters(method=NextViewMethod.VISIBLE_POINT_COUNT),
                 registration=RegistrationParameters(
-                    consensus=ConsensusParameters(evaluator=ConsensusEvaluator.RANSAC)
+                    consensus=ConsensusParameters(evaluator=EvaluatorMethod.RANSAC)
                 ),
             )
         ),
@@ -146,7 +146,7 @@ def test_deterministic(small_scene: SyntheticScene) -> None:
             mapper=IncrementalMapperParameters(
                 next_view=NextViewParameters(method=NextViewMethod.VISIBLE_POINT_RATIO),
                 registration=RegistrationParameters(
-                    consensus=ConsensusParameters(evaluator=ConsensusEvaluator.LMEDS)
+                    consensus=ConsensusParameters(evaluator=EvaluatorMethod.LMEDS)
                 ),
             )
         ),

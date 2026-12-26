@@ -3,13 +3,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from sample_consensus import (
-    ConsensusEvaluator,
-    ConsensusSampling,
+    EvaluatorMethod,
+    EvaluatorParameters,
     IterativeRefitLocalOptimizer,
     LocalOptimizer,
     LoPlusLocalOptimizer,
     ResidualCalculator,
     SACRunner,
+    Sampler,
+    SamplerMethod,
     Solver,
     TerminationCriterion,
 )
@@ -30,11 +32,11 @@ class ConsensusParameters:
 
     Parameters
     ----------
-    evaluator : ConsensusEvaluator, default ConsensusEvaluator.MAGSAC_PLUS_PLUS
+    evaluator : EvaluatorMethod, default EvaluatorMethod.MAGSAC_PLUS_PLUS
         How models are ranked.
-    sampling : ConsensusSampling, default ConsensusSampling.PROSAC
+    sampling : SamplerMethod, default SamplerMethod.PROSAC
         How minimal samples are drawn. For PROSAC, the caller orders the rows
-        from the most to the least reliable.
+        from the most to the least reliable before the run.
     confidence : float, default 0.9999
         Probability of having drawn an all-inlier sample before stopping. COLMAP
         runs LO-RANSAC at 0.999 for two-view geometry and 0.99999 for the
@@ -56,8 +58,8 @@ class ConsensusParameters:
         If the confidence is not in (0, 1) or the iterations are not positive.
     """
 
-    evaluator: ConsensusEvaluator = ConsensusEvaluator.MAGSAC_PLUS_PLUS
-    sampling: ConsensusSampling = ConsensusSampling.PROSAC
+    evaluator: EvaluatorMethod = EvaluatorMethod.MAGSAC_PLUS_PLUS
+    sampling: SamplerMethod = SamplerMethod.PROSAC
     confidence: float = 0.9999
     max_iterations: int = 10_000
     local_optimizer: LocalOptimizer = field(default_factory=LoPlusLocalOptimizer)
@@ -103,8 +105,8 @@ class ConsensusParameters:
         return SACRunner(
             solver=solver,
             residual_calculator=residual_calculator,
-            evaluator_config=self.evaluator.build(threshold),
-            sampler=self.sampling.build(),
+            evaluator=EvaluatorParameters.build_default(self.evaluator, threshold),
+            sampler=Sampler.build_default(self.sampling),
             local_optimizer=self.local_optimizer,
             final_optimizer=self.final_optimizer,
             termination=TerminationCriterion(
