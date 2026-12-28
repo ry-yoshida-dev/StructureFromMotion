@@ -8,17 +8,17 @@ from array_type import Float64Array
 from view_graph import ViewGraph
 
 from ..geometry import TwoViewGeometry
-from ..planar_consistency import PlanarConsistency
-from ..rotation_loops import RotationLoops
+from ..planar_consistency_scorer import PlanarConsistencyScorer
+from ..rotation_loop_error_calculator import RotationLoopErrorCalculator
 
 
 @dataclass(frozen=True)
-class RotationLoopPlanarConsistency(PlanarConsistency):
+class RotationLoopPlanarConsistencyScorer(PlanarConsistencyScorer):
     """
     Score the candidates of a pair by the triangles of the view graph through it.
 
     One column per image paired with both images of the pair (see
-    :class:`RotationLoops`). Needs loops: a chain of pairs gives no evidence.
+    :class:`RotationLoopErrorCalculator`). Needs loops: a chain of pairs gives no evidence.
     """
 
     @override
@@ -34,4 +34,6 @@ class RotationLoopPlanarConsistency(PlanarConsistency):
             [pose.rotation_matrix for pose in geometry.candidate_poses],
             dtype=np.float64,
         ).reshape(-1, 3, 3)
-        return RotationLoops.errors(graph, pair_index, rotations, is_any_candidate)
+        return RotationLoopErrorCalculator.errors(
+            graph, pair_index, rotations, is_any_candidate
+        )

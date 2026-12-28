@@ -1,11 +1,11 @@
 from ..reconstruction.adjustment import (
     AdjustmentParameters,
     AdjustmentScheduler,
-    IntrinsicRefinement,
+    IntrinsicRefinementParameters,
     ModelAdjuster,
 )
 from ..reconstruction.filtering import FilterParameters, ImageFilter, ObservationFilter
-from ..reconstruction.model import ModelExport, ModelState, ReprojectionErrors
+from ..reconstruction.model import ModelExporter, ModelState, ReprojectionErrors
 from ..reconstruction.triangulation import TrackTriangulator, TriangulationParameters
 from .initialization import (
     InitializationParameters,
@@ -40,9 +40,9 @@ __all__ = [
     "InitialPairSelector",
     "InitializationParameters",
     "InitializationTrials",
-    "IntrinsicRefinement",
+    "IntrinsicRefinementParameters",
     "ModelAdjuster",
-    "ModelExport",
+    "ModelExporter",
     "ModelInitializer",
     "ModelState",
     "MostConnectedImageInitialPairSelector",

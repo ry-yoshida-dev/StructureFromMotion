@@ -8,7 +8,7 @@ from camera_parameter import CameraModel
 
 
 @dataclass(frozen=True)
-class IntrinsicRefinement:
+class IntrinsicRefinementParameters:
     """
     Which camera model parameters bundle adjustment refines, and when.
 

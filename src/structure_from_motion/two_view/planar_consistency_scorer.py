@@ -8,9 +8,9 @@ from view_graph import ViewGraph
 from .geometry import TwoViewGeometry
 
 
-class PlanarConsistency(ABC):
+class PlanarConsistencyScorer(ABC):
     """
-    Evidence from the other pairs of a view graph for the candidate poses of a pair.
+    Score the candidate poses of a pair by evidence from the other pairs of a view graph.
 
     A planar pair has two poses that explain its inliers exactly. Other pairs tell
     them apart when they relate the same images or the same plane: each piece of

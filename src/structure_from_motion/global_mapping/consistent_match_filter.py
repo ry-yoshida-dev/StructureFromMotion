@@ -16,9 +16,9 @@ from ..two_view import TwoViewGeometry
 
 
 @dataclass(frozen=True)
-class ConsistentMatches:
+class ConsistentMatchFilter:
     """
-    The matches of every verified pair that agree with refined models.
+    Keep the matches of every verified pair that agree with refined models.
 
     GLOMAP re-triangulates its final model from every pair of the database
     with at least ``min_num_matches`` matches (``RetriangulateTracks``, step 7

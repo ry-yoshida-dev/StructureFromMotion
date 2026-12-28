@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from bundle_adjustment import BundleAdjuster, SoftL1Loss
 
-from .intrinsic_refinement import IntrinsicRefinement
+from .intrinsic_refinement_parameters import IntrinsicRefinementParameters
 
 
 def _local_adjuster() -> BundleAdjuster:
@@ -61,7 +61,7 @@ class AdjustmentParameters:
         adjuster as it is; smaller models get tighter tolerances and more
         iterations (see :meth:`ModelAdjuster.global_adjuster`), COLMAP's
         ``kMinNumRegFramesForFastBA``. 0 disables the tightening.
-    intrinsic_refinement : IntrinsicRefinement, optional
+    intrinsic_refinement : IntrinsicRefinementParameters, optional
         Which intrinsics are refined.
 
     Raises
@@ -84,8 +84,8 @@ class AdjustmentParameters:
     global_image_frequency: int = 500
     global_point_frequency: int = 250_000
     small_model_image_count: int = 10
-    intrinsic_refinement: IntrinsicRefinement = field(
-        default_factory=IntrinsicRefinement
+    intrinsic_refinement: IntrinsicRefinementParameters = field(
+        default_factory=IntrinsicRefinementParameters
     )
 
     def __post_init__(self) -> None:

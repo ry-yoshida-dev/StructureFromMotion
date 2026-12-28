@@ -7,12 +7,12 @@ import numpy as np
 from array_type import BoolArray, IntegerArray
 from multi_view_geometry import GraphEdges
 
-from .component_ranking import ComponentRanking
+from .component_ranker import ComponentRanker
 from .positioned_tracks import PositionedTracks
 
 
 @dataclass(frozen=True)
-class ScaleConsistentComponents:
+class ScaleConsistentComponentSplitter:
     """
     Split the rigid components of global positioning where only points at inconsistent depths hold them together.
 
@@ -100,7 +100,7 @@ class ScaleConsistentComponents:
         linked = np.where(linked >= 0, linked, image_count + np.arange(image_count))
         _, labels = np.unique(rigid * 2 * image_count + linked, return_inverse=True)
         labels = np.where(rigid >= 0, labels.astype(np.int64), -1)
-        labels = ComponentRanking.ranked(labels)
+        labels = ComponentRanker.ranked(labels)
         sizes = np.bincount(labels[labels >= 0], minlength=1)
         return [
             np.flatnonzero(np.equal(labels, label))

@@ -16,10 +16,10 @@ class PlanarResolutionMethod(Enum):
     PLANE_NORMALS : PlanarResolutionMethod
         The normal of the plane, transported into the image a pair shares with
         another planar pair seeing the same plane (see
-        :class:`PlaneNormalPlanarConsistency`); three views suffice.
+        :class:`PlaneNormalPlanarConsistencyScorer`); three views suffice.
     ROTATION_LOOPS : PlanarResolutionMethod
         The triangles of the view graph through the pair (see
-        :class:`RotationLoopPlanarConsistency`); a chain without loops stays
+        :class:`RotationLoopPlanarConsistencyScorer`); a chain without loops stays
         unresolved.
     """
 

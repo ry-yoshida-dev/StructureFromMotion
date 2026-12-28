@@ -9,11 +9,11 @@ import numpy as np
 from array_type import BoolArray, Float64Array, IndexArray
 from multi_view_geometry import (
     EpipolarResidualCalculator,
-    HomographyDecomposition,
-    HomographyMatrix,
+    HomographyPoseExtractor,
     HomographyResidualCalculator,
     HomographySolver,
     Pose,
+    RayHomography,
     RayPairs,
     RayTriangulator,
     ViewRays,
@@ -274,7 +274,7 @@ class TwoViewEstimator:
 
     def _from_homography(
         self,
-        homography: HomographyMatrix,
+        homography: RayHomography,
         inliers: IndexArray,
         first_rays: Float64Array,
         second_rays: Float64Array,
@@ -286,11 +286,11 @@ class TwoViewEstimator:
         parameters = self.parameters
         first = first_rays[inliers]
         second = second_rays[inliers]
-        decomposition = HomographyDecomposition(
+        extractor = HomographyPoseExtractor(
             method=parameters.decomposition_method,
             rotation_tolerance=parameters.pure_rotation_tolerance * threshold,
         )
-        planar_poses = decomposition.poses(homography, RayPairs(first, second))
+        planar_poses = extractor.poses(homography, RayPairs(first, second))
         if not planar_poses:
             return None
         if planar_poses[0].is_pure_rotation:
@@ -330,7 +330,7 @@ class TwoViewEstimator:
         essential_inliers: IndexArray | None,
         threshold: float,
         minimum_count: float,
-    ) -> tuple[ConsensusResult[HomographyMatrix] | None, IndexArray]:
+    ) -> tuple[ConsensusResult[RayHomography] | None, IndexArray]:
         # The homography of the matches and its inliers, ascending. Only the ratio
         # of its inliers to those of a valid essential matrix matters then, so it is
         # fitted to those inliers, and drawing stops once a homography explaining

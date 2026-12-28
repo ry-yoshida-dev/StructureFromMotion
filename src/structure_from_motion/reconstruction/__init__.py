@@ -1,11 +1,11 @@
 from .adjustment import (
     AdjustmentParameters,
     AdjustmentScheduler,
-    IntrinsicRefinement,
+    IntrinsicRefinementParameters,
     ModelAdjuster,
 )
 from .filtering import FilterParameters, ImageFilter, ObservationFilter
-from .model import ModelExport, ModelState, ReprojectionErrors
+from .model import ModelExporter, ModelState, ReprojectionErrors
 from .triangulation import TrackTriangulator, TriangulationParameters
 
 __all__ = [
@@ -13,9 +13,9 @@ __all__ = [
     "AdjustmentScheduler",
     "FilterParameters",
     "ImageFilter",
-    "IntrinsicRefinement",
+    "IntrinsicRefinementParameters",
     "ModelAdjuster",
-    "ModelExport",
+    "ModelExporter",
     "ModelState",
     "ObservationFilter",
     "ReprojectionErrors",

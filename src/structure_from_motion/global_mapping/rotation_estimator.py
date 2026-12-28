@@ -12,7 +12,7 @@ from multi_view_geometry import (
     RotationAveragingParameters,
 )
 
-from .component_ranking import ComponentRanking
+from .component_ranker import ComponentRanker
 from .relative_motions import RelativeMotions
 from .rotation_estimate import RotationEstimate
 
@@ -110,7 +110,7 @@ class GlobalRotationEstimator:
         return RotationEstimate(
             rotations=rotations,
             is_motion_kept=is_kept,
-            image_components=ComponentRanking.ranked(
+            image_components=ComponentRanker.ranked(
                 GraphEdges(motions.pairs[is_kept], image_count).component_indices
             ),
         )

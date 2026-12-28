@@ -17,13 +17,13 @@ from ..mapper_parameters import MapperParameters
 from ..reconstruction.adjustment import AdjustmentParameters, ModelAdjuster
 from ..reconstruction.filtering import FilterParameters, ImageFilter
 from ..reconstruction.triangulation import TrackTriangulator, TriangulationParameters
-from .agreeing_pairs import AgreeingPairs
-from .consistent_matches import ConsistentMatches
+from .agreeing_pair_selector import AgreeingPairSelector
+from .consistent_match_filter import ConsistentMatchFilter
 from .global_refiner import GlobalRefiner
 from .global_retriangulator import GlobalRetriangulator
 from .mapper import GlobalMapper
 from .rotation_estimator import GlobalRotationEstimator
-from .scale_consistent_components import ScaleConsistentComponents
+from .scale_consistent_component_splitter import ScaleConsistentComponentSplitter
 from .track_positioner import TrackPositioner
 from .view_graph_calibrator import ViewGraphCalibrator
 
@@ -106,7 +106,7 @@ class GlobalMapperParameters(MapperParameters):
         Largest ratio between an observation's depth and the median depth of
         its image for the observation to link its image to others when the
         rigid components of the positioning are split (see
-        :class:`ScaleConsistentComponents`); infinity links by every agreeing
+        :class:`ScaleConsistentComponentSplitter`); infinity links by every agreeing
         observation. GLOMAP has no such split.
     minimum_shared_point_count : int, default 5
         Fewest points with consistent observations that link two images in that
@@ -225,7 +225,7 @@ class GlobalMapperParameters(MapperParameters):
                 round_count=self.rotation_round_count,
                 is_weighted=self.is_rotation_weighted,
             ),
-            agreeing_pairs=AgreeingPairs(
+            pair_selector=AgreeingPairSelector(
                 max_rotation_error=self.max_rotation_error,
                 minimum_inlier_count=self.minimum_inlier_count,
                 minimum_inlier_ratio=self.minimum_inlier_ratio,
@@ -237,7 +237,7 @@ class GlobalMapperParameters(MapperParameters):
                 max_track_length=self.max_track_length,
                 minimum_image_observation_count=self.minimum_image_observation_count,
             ),
-            components=ScaleConsistentComponents(
+            component_splitter=ScaleConsistentComponentSplitter(
                 max_depth_ratio=self.max_depth_ratio,
                 minimum_shared_point_count=self.minimum_shared_point_count,
             ),
@@ -252,7 +252,7 @@ class GlobalMapperParameters(MapperParameters):
                 adjuster=ModelAdjuster(parameters=self.adjustment),
                 triangulator=TrackTriangulator(parameters=self.triangulation),
                 filtering=self.filtering,
-                matches=ConsistentMatches(
+                match_filter=ConsistentMatchFilter(
                     max_error_pixels=self.triangulation.continuation_max_error_pixels,
                     minimum_match_count=self.retriangulation_minimum_match_count,
                 ),

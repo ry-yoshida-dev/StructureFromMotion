@@ -12,7 +12,7 @@ from structure_from_motion import (
     CorrespondenceGraph,
     FilterParameters,
     ImageFilter,
-    ModelExport,
+    ModelExporter,
     ObservationFilter,
     ReprojectionErrors,
     TrackTriangulator,
@@ -102,7 +102,7 @@ def test_image_filter_deregisters_images_without_points(
     assert not state.is_registered[4]
     assert state.is_filtered[4]
     assert 4 not in state.registration_order
-    model = ModelExport.of(state)
+    model = ModelExporter.export(state)
     assert cast(list[int], model.image_indices.tolist()) == [0, 1, 2, 3]
     assert np.all(np.bincount(model.observation_images) > 0)
 

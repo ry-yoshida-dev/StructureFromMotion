@@ -10,7 +10,7 @@ from ..correspondence import CorrespondenceGraph
 from ..mapper import Mapper
 from ..reconstruction.adjustment import AdjustmentScheduler, ModelAdjuster
 from ..reconstruction.filtering import ImageFilter, ObservationFilter
-from ..reconstruction.model import ModelExport, ModelState
+from ..reconstruction.model import ModelExporter, ModelState
 from ..reconstruction.triangulation import TrackTriangulator
 from ..result import MappedModels, ReconstructedModel
 from ..timing import MappingStage, StageTimer
@@ -144,7 +144,7 @@ class IncrementalMapper(Mapper):
                     _ = self.image_filter.filter(state, is_final=True)
                 # COLMAP keeps the first model whatever its size.
                 if state.registered_count >= (minimum_size if models else 2):
-                    models.append(ModelExport.of(state))
+                    models.append(ModelExporter.export(state))
                     is_available &= ~state.is_registered
             if self._is_finished(models, is_available):
                 break

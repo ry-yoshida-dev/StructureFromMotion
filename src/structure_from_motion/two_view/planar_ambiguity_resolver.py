@@ -10,11 +10,11 @@ from array_type import Float64Array
 from view_graph import ImagePair, ViewGraph
 
 from .geometry import TwoViewGeometry
-from .planar_consistencies import (
-    PlaneNormalPlanarConsistency,
-    RotationLoopPlanarConsistency,
+from .planar_consistency_scorer import PlanarConsistencyScorer
+from .planar_consistency_scorers import (
+    PlaneNormalPlanarConsistencyScorer,
+    RotationLoopPlanarConsistencyScorer,
 )
-from .planar_consistency import PlanarConsistency
 from .planar_resolution_method import PlanarResolutionMethod
 
 
@@ -49,7 +49,7 @@ class PlanarAmbiguityResolver:
     minimum_shared_count : int, default 15
         Fewest keypoints that two planar pairs must share as inliers in their
         common image to see the same plane (see
-        :class:`PlaneNormalPlanarConsistency`).
+        :class:`PlaneNormalPlanarConsistencyScorer`).
 
     Raises
     ------
@@ -78,16 +78,16 @@ class PlanarAmbiguityResolver:
                 f"Invalid minimum shared count: must be positive, got {self.minimum_shared_count}."
             )
 
-    def build_consistencies(self) -> tuple[PlanarConsistency, ...]:
-        """Return the evidence of the configured method."""
-        normals = PlaneNormalPlanarConsistency(self.minimum_shared_count)
+    def build_scorers(self) -> tuple[PlanarConsistencyScorer, ...]:
+        """Return the scorers of the configured method."""
+        normals = PlaneNormalPlanarConsistencyScorer(self.minimum_shared_count)
         match self.method:
             case PlanarResolutionMethod.LOOPS_AND_NORMALS:
-                return (RotationLoopPlanarConsistency(), normals)
+                return (RotationLoopPlanarConsistencyScorer(), normals)
             case PlanarResolutionMethod.PLANE_NORMALS:
                 return (normals,)
             case PlanarResolutionMethod.ROTATION_LOOPS:
-                return (RotationLoopPlanarConsistency(),)
+                return (RotationLoopPlanarConsistencyScorer(),)
 
     def resolve(self, graph: ViewGraph[TwoViewGeometry]) -> ViewGraph[TwoViewGeometry]:
         """
@@ -98,7 +98,7 @@ class PlanarAmbiguityResolver:
         graph : ViewGraph[TwoViewGeometry]
             Verified pairs, some with two candidate poses.
         """
-        consistencies = self.build_consistencies()
+        scorers = self.build_scorers()
         ambiguous = [
             index
             for index, pair in enumerate(graph.pairs)
@@ -110,7 +110,7 @@ class PlanarAmbiguityResolver:
             for index in ambiguous:
                 geometry = pairs[index].geometry
                 errors = self._errors(
-                    consistencies, graph, index, is_any_candidate=current_pass == 0
+                    scorers, graph, index, is_any_candidate=current_pass == 0
                 )
                 if errors.shape[1] == 0:
                     continue
@@ -137,7 +137,7 @@ class PlanarAmbiguityResolver:
         pairs = list(graph.pairs)
         for index in ambiguous:
             geometry = pairs[index].geometry
-            errors = self._errors(consistencies, graph, index, is_any_candidate=False)
+            errors = self._errors(scorers, graph, index, is_any_candidate=False)
             error = (
                 float(
                     np.median(cast(Float64Array, errors[geometry.selected_pose_index]))
@@ -153,17 +153,14 @@ class PlanarAmbiguityResolver:
 
     @staticmethod
     def _errors(
-        consistencies: tuple[PlanarConsistency, ...],
+        scorers: tuple[PlanarConsistencyScorer, ...],
         graph: ViewGraph[TwoViewGeometry],
         pair_index: int,
         is_any_candidate: bool,
     ) -> Float64Array:
         # The pooled errors (C, T) of every piece of evidence.
         return np.concatenate(
-            [
-                consistency.errors(graph, pair_index, is_any_candidate)
-                for consistency in consistencies
-            ],
+            [scorer.errors(graph, pair_index, is_any_candidate) for scorer in scorers],
             axis=1,
         )
 

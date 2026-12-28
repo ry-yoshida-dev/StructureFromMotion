@@ -7,7 +7,7 @@ import numpy as np
 from array_type import BoolArray, Float64Array, IntegerArray
 from camera_parameter import CameraModel, SingleIntrinsic
 from multi_view_geometry import (
-    EpipolarFit,
+    EpipolarMatrixFitter,
     FivePointRelativePoseSolver,
     FocalCalibrator,
     Pose,
@@ -30,7 +30,7 @@ class ViewGraphCalibrator:
     fundamental matrices of its pairs, and its relative pose estimation (step
     2) then estimates each pair's relative pose anew with the new intrinsics.
     Here the fundamental matrix of a calibrated pair is the rank-two
-    :class:`EpipolarFit` of its inlier rays, mapped to pixels through the
+    :class:`EpipolarMatrixFitter` of its inlier rays, mapped to pixels through the
     calibration that computed them; :class:`FocalCalibrator` refines one
     focal length per intrinsic, scaling both of its axes, where the pairs
     determine it; and the relative pose of each calibrated pair with a
@@ -114,7 +114,9 @@ class ViewGraphCalibrator:
             first_rays, second_rays, is_valid = self._rays(graph, intrinsics, pair)
             if int(np.count_nonzero(is_valid)) < self.minimum_inlier_count:
                 continue
-            matrix = EpipolarFit.fit(first_rays[is_valid], second_rays[is_valid])
+            matrix = EpipolarMatrixFitter.fit(
+                first_rays[is_valid], second_rays[is_valid]
+            )
             first = inverses[image_intrinsics[pair.first_image]]
             second = inverses[image_intrinsics[pair.second_image]]
             used.append(index)

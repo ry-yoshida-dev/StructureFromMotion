@@ -17,7 +17,7 @@ from structure_from_motion import (
     MostConnectedImageInitialPairSelector,
     PlanarAmbiguityResolver,
     PlanarResolutionMethod,
-    RotationLoopPlanarConsistency,
+    RotationLoopPlanarConsistencyScorer,
     StageTimer,
     StructureFromMotionParameters,
     StructureFromMotionPipeline,
@@ -87,10 +87,10 @@ def test_most_connected_image_starts_from_the_best_connected_image(
 
 
 def test_rotation_loops_are_consistent(graph: CorrespondenceGraph) -> None:
-    consistency = RotationLoopPlanarConsistency()
+    scorer = RotationLoopPlanarConsistencyScorer()
     view_graph = graph.view_graph
     errors = [
-        consistency.errors(view_graph, index, is_any_candidate=False)
+        scorer.errors(view_graph, index, is_any_candidate=False)
         for index in range(view_graph.pair_count)
     ]
     measured = np.concatenate([error.ravel() for error in errors])

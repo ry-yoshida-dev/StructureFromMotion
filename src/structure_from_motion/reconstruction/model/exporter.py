@@ -7,11 +7,11 @@ from .reprojection_errors import ReprojectionErrors
 from .state import ModelState
 
 
-class ModelExport:
+class ModelExporter:
     """Freeze the registered images and points of a model state."""
 
     @staticmethod
-    def of(state: ModelState) -> ReconstructedModel:
+    def export(state: ModelState) -> ReconstructedModel:
         """Return the model's registered images, points, and used observations."""
         graph = state.graph
         table = graph.observations

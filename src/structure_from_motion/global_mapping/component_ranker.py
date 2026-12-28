@@ -4,8 +4,8 @@ import numpy as np
 from array_type import IntegerArray
 
 
-class ComponentRanking:
-    """Components renumbered by decreasing size, as GLOMAP keeps the largest first."""
+class ComponentRanker:
+    """Renumber components by decreasing size, as GLOMAP keeps the largest first."""
 
     @staticmethod
     def ranked(labels: IntegerArray) -> IntegerArray:

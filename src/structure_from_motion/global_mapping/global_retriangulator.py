@@ -14,7 +14,7 @@ from ..reconstruction.filtering import FilterParameters, ObservationFilter
 from ..reconstruction.model import ModelState
 from ..reconstruction.triangulation import TrackTriangulator
 from ..timing import MappingStage, StageTimer
-from .consistent_matches import ConsistentMatches
+from .consistent_match_filter import ConsistentMatchFilter
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ class GlobalRetriangulator:
     of the observations; then it adjusts the whole model, filters it, and
     adjusts it again. Here, in each round, the tracks are joined anew from the
     matches of every verified pair that agree with the models
-    (:class:`ConsistentMatches`), each model's points are triangulated on
+    (:class:`ConsistentMatchFilter`), each model's points are triangulated on
     them, and the same schedule follows, with the filters of ``filtering``
     in place of COLMAP's ``FilterPoints`` thresholds of 4 pixels and 1.5
     degrees.
@@ -44,7 +44,7 @@ class GlobalRetriangulator:
         Creation and completion of the points.
     filtering : FilterParameters
         Reprojection threshold and minimum triangulation angle of the filters.
-    matches : ConsistentMatches, optional
+    match_filter : ConsistentMatchFilter, optional
         The matches that join the tracks.
     round_count : int, default 1
         Rounds of re-triangulation, GLOMAP's ``num_iteration_retriangulation``.
@@ -65,7 +65,7 @@ class GlobalRetriangulator:
     adjuster: ModelAdjuster
     triangulator: TrackTriangulator
     filtering: FilterParameters
-    matches: ConsistentMatches = field(default_factory=ConsistentMatches)
+    match_filter: ConsistentMatchFilter = field(default_factory=ConsistentMatchFilter)
     round_count: int = 1
     refinement_count: int = 5
     refinement_change_ratio: float = 0.0005
@@ -117,7 +117,7 @@ class GlobalRetriangulator:
         for _ in range(self.round_count):
             with timer.measure(MappingStage.CORRESPONDENCE_GRAPH):
                 retriangulated = graph.rebuilt(
-                    self.matches.view_graph(graph, current), graph.intrinsics
+                    self.match_filter.view_graph(graph, current), graph.intrinsics
                 )
             current = [
                 self._triangulated(retriangulated, state, timer) for state in current

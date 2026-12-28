@@ -16,11 +16,11 @@ Calibrated and resolved planar pairs give rotations. Panoramic pairs give rotati
 | [view_graph_calibrator.py](view_graph_calibrator.py) | `ViewGraphCalibrator`: focal lengths that are not known, from the verified pairs, and the relative poses they imply |
 | [rotation_estimator.py](rotation_estimator.py) | `GlobalRotationEstimator`: rounds of rotation averaging and of filtering the motions that disagree |
 | [rotation_estimate.py](rotation_estimate.py) | `RotationEstimate`: averaged rotations, kept motions, and components |
-| [agreeing_pairs.py](agreeing_pairs.py) | `AgreeingPairs`: the pairs whose relative rotation agrees with the averaged rotations |
+| [agreeing_pair_selector.py](agreeing_pair_selector.py) | `AgreeingPairSelector`: selection of the pairs whose relative rotation agrees with the averaged rotations |
 | [track_positioner.py](track_positioner.py) | `TrackPositioner`: global positioning of the images and tracks, and the start of a model from a rigid component |
-| [scale_consistent_components.py](scale_consistent_components.py) | `ScaleConsistentComponents`: the split of the rigid components of the positioning where only points at inconsistent depths hold them together |
-| [component_ranking.py](component_ranking.py) | `ComponentRanking`: components renumbered by decreasing size |
+| [scale_consistent_component_splitter.py](scale_consistent_component_splitter.py) | `ScaleConsistentComponentSplitter`: the split of the rigid components of the positioning where only points at inconsistent depths hold them together |
+| [component_ranker.py](component_ranker.py) | `ComponentRanker`: renumbering of components by decreasing size |
 | [positioned_tracks.py](positioned_tracks.py) | `PositionedTracks`: the positions with the tracks and observations behind them |
 | [global_refiner.py](global_refiner.py) | `GlobalRefiner`: bundle adjustment with tightening filters |
-| [consistent_matches.py](consistent_matches.py) | `ConsistentMatches`: the matches of every verified pair that agree with refined models |
+| [consistent_match_filter.py](consistent_match_filter.py) | `ConsistentMatchFilter`: selection of the matches of every verified pair that agree with refined models |
 | [global_retriangulator.py](global_retriangulator.py) | `GlobalRetriangulator`: re-triangulation of the refined models from every verified pair, with COLMAP's rounds of point adjustment |

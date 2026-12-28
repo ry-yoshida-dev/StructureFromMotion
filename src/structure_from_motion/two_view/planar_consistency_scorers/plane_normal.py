@@ -8,11 +8,11 @@ from array_type import Float64Array, IndexArray
 from view_graph import ImagePair, ViewGraph
 
 from ..geometry import TwoViewGeometry
-from ..planar_consistency import PlanarConsistency
+from ..planar_consistency_scorer import PlanarConsistencyScorer
 
 
 @dataclass(frozen=True)
-class PlaneNormalPlanarConsistency(PlanarConsistency):
+class PlaneNormalPlanarConsistencyScorer(PlanarConsistencyScorer):
     """
     Score the candidates of a pair by the normal of its plane in the other pairs.
 
@@ -26,7 +26,7 @@ class PlaneNormalPlanarConsistency(PlanarConsistency):
     the shared image are inliers of both homographies; one column per such pair.
     The plane distance gives no further constraint along a chain, since each pair
     fixes its own scale; around a loop the rotations of
-    :class:`RotationLoopPlanarConsistency` constrain the poses.
+    :class:`RotationLoopPlanarConsistencyScorer` constrain the poses.
 
     Parameters
     ----------

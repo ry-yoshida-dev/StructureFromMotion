@@ -7,7 +7,7 @@ import numpy as np
 from array_type import IndexArray, IntegerArray
 from multi_view_geometry import GlobalPositions
 
-from .component_ranking import ComponentRanking
+from .component_ranker import ComponentRanker
 
 
 @dataclass(frozen=True, eq=False)
@@ -48,7 +48,7 @@ class PositionedTracks:
             Fewest images of a returned component.
         """
         positions = self.positions
-        labels = ComponentRanking.ranked(
+        labels = ComponentRanker.ranked(
             np.where(
                 positions.is_camera_determined, positions.camera_component_indices, -1
             )

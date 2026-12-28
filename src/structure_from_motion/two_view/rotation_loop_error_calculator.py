@@ -9,9 +9,9 @@ from view_graph import ViewGraph
 from .geometry import TwoViewGeometry
 
 
-class RotationLoops:
+class RotationLoopErrorCalculator:
     """
-    Rotation errors of the triangles of a view graph that pass through one pair.
+    Calculate the rotation errors of the triangles of a view graph through one pair.
 
     For every image ``c`` paired with both images ``a`` and ``b`` of a pair, the
     relative rotations compose to the identity, ``R_ac^T R_bc R_ab = I``, when all
@@ -57,8 +57,12 @@ class RotationLoops:
         ).tolist()
         columns: list[Float64Array] = []
         for third in thirds:
-            to_first = RotationLoops._rotations(graph, first, third, is_any_candidate)
-            to_second = RotationLoops._rotations(graph, second, third, is_any_candidate)
+            to_first = RotationLoopErrorCalculator._rotations(
+                graph, first, third, is_any_candidate
+            )
+            to_second = RotationLoopErrorCalculator._rotations(
+                graph, second, third, is_any_candidate
+            )
             if len(to_first) == 0 or len(to_second) == 0:
                 continue
             # Loops with shape (A, B, C, 3, 3) over the candidates of all three pairs.

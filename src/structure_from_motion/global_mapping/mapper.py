@@ -8,15 +8,15 @@ import numpy as np
 from ..correspondence import CorrespondenceGraph
 from ..mapper import Mapper
 from ..reconstruction.filtering import ImageFilter
-from ..reconstruction.model import ModelExport, ModelState
+from ..reconstruction.model import ModelExporter, ModelState
 from ..result import MappedModels, ReconstructedModel
 from ..timing import MappingStage, StageTimer
-from .agreeing_pairs import AgreeingPairs
+from .agreeing_pair_selector import AgreeingPairSelector
 from .global_refiner import GlobalRefiner
 from .global_retriangulator import GlobalRetriangulator
 from .relative_motions import RelativeMotions
 from .rotation_estimator import GlobalRotationEstimator
-from .scale_consistent_components import ScaleConsistentComponents
+from .scale_consistent_component_splitter import ScaleConsistentComponentSplitter
 from .track_positioner import TrackPositioner
 from .view_graph_calibrator import ViewGraphCalibrator
 
@@ -58,12 +58,12 @@ class GlobalMapper(Mapper):
         poses they imply; None skips it.
     rotation_estimator : GlobalRotationEstimator
         Rotation averaging and the filtering of disagreeing pairs.
-    agreeing_pairs : AgreeingPairs
+    pair_selector : AgreeingPairSelector
         The pairs trusted after rotation averaging, whose matches are joined
         into the tracks of the models.
     track_positioner : TrackPositioner
         Global positioning and the start of each model.
-    components : ScaleConsistentComponents
+    component_splitter : ScaleConsistentComponentSplitter
         The split of the rigid components of the positioning, each of which
         starts a model.
     refiner : GlobalRefiner
@@ -92,9 +92,9 @@ class GlobalMapper(Mapper):
 
     view_graph_calibrator: ViewGraphCalibrator | None
     rotation_estimator: GlobalRotationEstimator
-    agreeing_pairs: AgreeingPairs
+    pair_selector: AgreeingPairSelector
     track_positioner: TrackPositioner
-    components: ScaleConsistentComponents
+    component_splitter: ScaleConsistentComponentSplitter
     refiner: GlobalRefiner
     retriangulator: GlobalRetriangulator
     image_filter: ImageFilter
@@ -142,7 +142,7 @@ class GlobalMapper(Mapper):
         )
         with timer.measure(MappingStage.ROTATION_AVERAGING):
             estimate = self.rotation_estimator.estimate(motions, image_count)
-            is_trusted = self.agreeing_pairs.mask(graph, motions, estimate)
+            is_trusted = self.pair_selector.mask(graph, motions, estimate)
         with timer.measure(MappingStage.CORRESPONDENCE_GRAPH):
             trusted = graph.restricted(is_trusted)
         with timer.measure(MappingStage.GLOBAL_POSITIONING):
@@ -150,7 +150,7 @@ class GlobalMapper(Mapper):
                 ModelState(trusted, np.ones(image_count, dtype=np.bool_)), estimate
             )
             is_agreeing = self.track_positioner.agreeing(trusted, positioned)
-            components = self.components.component_images(
+            components = self.component_splitter.component_images(
                 positioned,
                 trusted.observations.image_indices[positioned.observations],
                 is_agreeing,
@@ -180,6 +180,6 @@ class GlobalMapper(Mapper):
             with timer.measure(MappingStage.FILTERING):
                 _ = self.image_filter.filter(state, is_final=True)
             if state.registered_count >= (minimum_size if models else 2):
-                models.append(ModelExport.of(state))
+                models.append(ModelExporter.export(state))
         models.sort(key=lambda model: -model.image_count)
         return MappedModels(models, final_graph)

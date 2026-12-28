@@ -17,8 +17,8 @@ from multi_view_geometry import (
 from view_graph import ImagePair, ViewGraph
 
 from structure_from_motion import (
-    AgreeingPairs,
-    ConsistentMatches,
+    AgreeingPairSelector,
+    ConsistentMatchFilter,
     CorrespondenceGraph,
     FilterParameters,
     GlobalMapper,
@@ -35,7 +35,7 @@ from structure_from_motion import (
     PositionedTracks,
     RelativeMotions,
     RotationEstimate,
-    ScaleConsistentComponents,
+    ScaleConsistentComponentSplitter,
     StageTimer,
     StructureFromMotionParameters,
     StructureFromMotionPipeline,
@@ -204,7 +204,9 @@ def test_rotation_averaging_drops_a_wrong_motion(
         list[Float64Array],
         list(np.swapaxes(scene.rotations, -1, -2) @ estimate.rotations),
     )
-    errors = [AgreeingPairs.angle(rotation, relative[0]) for rotation in relative]
+    errors = [
+        AgreeingPairSelector.angle(rotation, relative[0]) for rotation in relative
+    ]
     assert math.degrees(max(errors)) < 0.1
 
 
@@ -253,7 +255,7 @@ def test_weighted_rotation_averaging_trusts_the_motions_with_more_inliers(
     motions, rotations = _star_with_wrong_weak_motions()
     estimate = GlobalRotationEstimator(is_weighted=is_weighted).estimate(motions, 6)
     estimated = cast(list[Float64Array], list(estimate.rotations))
-    error = AgreeingPairs.angle(
+    error = AgreeingPairSelector.angle(
         estimated[5] @ np.transpose(estimated[0]),
         rotations[5] @ np.transpose(rotations[0]),
     )
@@ -272,7 +274,9 @@ def test_the_tracks_are_joined_anew_from_the_trusted_pairs(
 ) -> None:
     motions = RelativeMotions.of(graph, 30)
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
-    is_trusted = AgreeingPairs(math.radians(10.0), 30).mask(graph, motions, estimate)
+    is_trusted = AgreeingPairSelector(math.radians(10.0), 30).mask(
+        graph, motions, estimate
+    )
     assert np.all(is_trusted)
     same = graph.restricted(is_trusted)
     assert same.tracks.track_count == graph.tracks.track_count
@@ -325,7 +329,9 @@ def test_a_planar_pair_resolved_to_the_wrong_pose_is_trusted_by_its_other() -> N
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
     position = int(np.flatnonzero(np.equal(motions.pair_indices, index)).item(0))
     assert not estimate.is_motion_kept[position]
-    is_trusted = AgreeingPairs(math.radians(10.0), 30).mask(wrong, motions, estimate)
+    is_trusted = AgreeingPairSelector(math.radians(10.0), 30).mask(
+        wrong, motions, estimate
+    )
     assert is_trusted[index]
     assert np.all(is_trusted)
 
@@ -526,7 +532,9 @@ def test_rotation_angles_are_measured() -> None:
             [0.0, math.sin(angle), math.cos(angle)],
         ]
     )
-    assert math.isclose(AgreeingPairs.angle(turn, np.eye(3)), angle, rel_tol=1e-12)
+    assert math.isclose(
+        AgreeingPairSelector.angle(turn, np.eye(3)), angle, rel_tol=1e-12
+    )
 
 
 @dataclass(frozen=True)
@@ -628,7 +636,7 @@ def test_points_at_inconsistent_depths_hold_no_component_together(
     # In ETH3D's meadow, positioning shrank the cameras whose rotations agreed
     # while two cameras 6 degrees off kept their size, held by far points.
     positioned, images = _collapsed_positions()
-    components = ScaleConsistentComponents(
+    components = ScaleConsistentComponentSplitter(
         max_depth_ratio=max_depth_ratio
     ).component_images(positioned, images, np.ones(len(images), dtype=np.bool_), 2)
     assert [cast(list[int], c.tolist()) for c in components] == expected
@@ -637,13 +645,13 @@ def test_points_at_inconsistent_depths_hold_no_component_together(
 def test_too_few_shared_points_link_no_images() -> None:
     positioned, images = _collapsed_positions()
     is_agreeing = np.ones(len(images), dtype=np.bool_)
-    components = ScaleConsistentComponents(
+    components = ScaleConsistentComponentSplitter(
         minimum_shared_point_count=16
     ).component_images(positioned, images, is_agreeing, 1)
     assert [len(c) for c in components] == [1] * 6
     # Observations that disagree link nothing either.
     is_agreeing[images >= 4] = False
-    components = ScaleConsistentComponents().component_images(
+    components = ScaleConsistentComponentSplitter().component_images(
         positioned, images, is_agreeing, 2
     )
     assert [cast(list[int], c.tolist()) for c in components] == [[0, 1, 2, 3]]
@@ -711,9 +719,9 @@ def test_settings_are_validated() -> None:
     with pytest.raises(ValueError, match="stable change ratio"):
         _ = GlobalRefiner(ModelAdjuster(), FilterParameters(), 3, 10.0, 0.0)
     with pytest.raises(ValueError, match="max error pixels"):
-        _ = ConsistentMatches(max_error_pixels=0.0)
+        _ = ConsistentMatchFilter(max_error_pixels=0.0)
     with pytest.raises(ValueError, match="minimum match count"):
-        _ = ConsistentMatches(minimum_match_count=-1)
+        _ = ConsistentMatchFilter(minimum_match_count=-1)
     with pytest.raises(ValueError, match="refinement count"):
         _ = GlobalRetriangulator(
             ModelAdjuster(),
@@ -730,7 +738,7 @@ def test_settings_are_validated() -> None:
         )
     for ratio in (0.5, math.nan):
         with pytest.raises(ValueError, match="max depth ratio"):
-            _ = ScaleConsistentComponents(max_depth_ratio=ratio)
+            _ = ScaleConsistentComponentSplitter(max_depth_ratio=ratio)
     with pytest.raises(ValueError, match="minimum shared point count"):
         _ = GlobalMapperParameters(minimum_shared_point_count=0)
     with pytest.raises(ValueError, match="minimum inlier ratio"):

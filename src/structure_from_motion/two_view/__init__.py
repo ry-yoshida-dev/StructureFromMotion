@@ -3,23 +3,23 @@ from .estimator import TwoViewEstimator
 from .geometry import TwoViewGeometry
 from .parameters import TwoViewParameters
 from .planar_ambiguity_resolver import PlanarAmbiguityResolver
-from .planar_consistencies import (
-    PlaneNormalPlanarConsistency,
-    RotationLoopPlanarConsistency,
+from .planar_consistency_scorer import PlanarConsistencyScorer
+from .planar_consistency_scorers import (
+    PlaneNormalPlanarConsistencyScorer,
+    RotationLoopPlanarConsistencyScorer,
 )
-from .planar_consistency import PlanarConsistency
 from .planar_resolution_method import PlanarResolutionMethod
 from .relative_pose_method import RelativePoseMethod
-from .rotation_loops import RotationLoops
+from .rotation_loop_error_calculator import RotationLoopErrorCalculator
 
 __all__ = [
     "PlanarAmbiguityResolver",
-    "PlanarConsistency",
+    "PlanarConsistencyScorer",
     "PlanarResolutionMethod",
-    "PlaneNormalPlanarConsistency",
+    "PlaneNormalPlanarConsistencyScorer",
     "RelativePoseMethod",
-    "RotationLoopPlanarConsistency",
-    "RotationLoops",
+    "RotationLoopPlanarConsistencyScorer",
+    "RotationLoopErrorCalculator",
     "TwoViewConfiguration",
     "TwoViewEstimator",
     "TwoViewGeometry",

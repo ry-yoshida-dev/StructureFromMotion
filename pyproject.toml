@@ -24,13 +24,13 @@ classifiers = [
 dependencies = [
     "numpy>=2.2",
     "array-type>=0.1.0",
-    "rotation>=0.1.0",
+    "rotation>=0.4.0",
     "handedness-rotation>=0.1.1",
-    "camera-parameter>=0.3.2",
+    "camera-parameter>=0.4.0",
     "sample-consensus>=0.2.1",
-    "multi-view-geometry>=0.2.0",
+    "multi-view-geometry>=0.3.0",
     "view-graph>=0.1.0",
-    "bundle-adjustment>=0.1.0",
+    "bundle-adjustment>=0.2.0",
 ]
 
 [project.urls]

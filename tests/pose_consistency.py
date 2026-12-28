@@ -4,7 +4,7 @@ from typing import cast
 
 import numpy as np
 from array_type import Float64Array
-from rotation import SpecialOrthogonalMatrix
+from rotation import SpecialOrthogonalAlgebra
 
 from structure_from_motion import CorrespondenceGraph, ReconstructedModel
 
@@ -48,7 +48,7 @@ class PoseConsistency:
             angles.append(
                 min(
                     float(
-                        SpecialOrthogonalMatrix.angles(
+                        SpecialOrthogonalAlgebra.angles(
                             candidate.rotation_matrix @ implied.T
                         )
                     )

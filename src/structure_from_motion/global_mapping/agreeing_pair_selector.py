@@ -5,7 +5,7 @@ from typing import cast
 
 import numpy as np
 from array_type import BoolArray, Float64Array
-from rotation import SpecialOrthogonalMatrix
+from rotation import SpecialOrthogonalAlgebra
 
 from ..correspondence import CorrespondenceGraph
 from .relative_motions import RelativeMotions
@@ -13,9 +13,9 @@ from .rotation_estimate import RotationEstimate
 
 
 @dataclass(frozen=True)
-class AgreeingPairs:
+class AgreeingPairSelector:
     """
-    The verified pairs whose matches global mapping trusts after rotation averaging.
+    Select the verified pairs whose matches global mapping trusts after rotation averaging.
 
     A pair is trusted when its relative rotation agrees with the averaged
     rotations of its images, which belong to one connected component: the
@@ -91,4 +91,4 @@ class AgreeingPairs:
     @staticmethod
     def angle(first: Float64Array, second: Float64Array) -> float:
         """Return the angle in radians of the rotation between two rotation matrices."""
-        return float(SpecialOrthogonalMatrix.angles(first @ second.T))
+        return float(SpecialOrthogonalAlgebra.angles(first @ second.T))

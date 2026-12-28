@@ -10,4 +10,4 @@ The model being built: poses, registration, points, and which observations are u
 |---|---|
 | [state.py](state.py) | `ModelState`: mutable poses, points, used observations, and their counters, changed only through its transitions |
 | [reprojection_errors.py](reprojection_errors.py) | `ReprojectionErrors`: pixel errors through each image's camera model |
-| [export.py](export.py) | `ModelExport`: a `ReconstructedModel` from a model state |
+| [exporter.py](exporter.py) | `ModelExporter`: a `ReconstructedModel` from a model state |

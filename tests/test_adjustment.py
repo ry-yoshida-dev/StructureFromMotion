@@ -11,7 +11,7 @@ from structure_from_motion import (
     AdjustmentParameters,
     AdjustmentScheduler,
     CorrespondenceGraph,
-    IntrinsicRefinement,
+    IntrinsicRefinementParameters,
     ModelAdjuster,
     TrackTriangulator,
 )
@@ -33,9 +33,9 @@ def _model(lens: Lens) -> CameraModel:
 def test_intrinsic_refinement_fixes_parameters() -> None:
     model = _model(Lens.RADIAL_TANGENTIAL)
     names = set(model.parameter_names())
-    fixed = IntrinsicRefinement(refined_extra_parameters=("k1",)).fixed_parameters(
-        model
-    )
+    fixed = IntrinsicRefinementParameters(
+        refined_extra_parameters=("k1",)
+    ).fixed_parameters(model)
     assert names - set(fixed) == {"fx", "fy", "k1"}
     linear_count = len(model.LINEAR_PARAMETER_NAMES)
     values = cast(list[float], np.asarray(model.parameters).tolist())
@@ -50,12 +50,12 @@ def test_intrinsic_refinement_fixes_parameters() -> None:
         if value != 0.0
     }
     assert {"k1", "k2"} <= extra < names
-    fixed = IntrinsicRefinement(
+    fixed = IntrinsicRefinementParameters(
         is_focal_length_refined=False, is_principal_point_refined=True
     ).fixed_parameters(model)
     assert names - set(fixed) == {"cx", "cy"} | extra
     assert (
-        names - set(IntrinsicRefinement().fixed_parameters(model))
+        names - set(IntrinsicRefinementParameters().fixed_parameters(model))
         == {
             "fx",
             "fy",
@@ -67,23 +67,28 @@ def test_intrinsic_refinement_fixes_parameters() -> None:
 def test_equal_focal_lengths_are_tied() -> None:
     model = _model(Lens.RADIAL_TANGENTIAL)
     tie = ("fx", "fy")
-    assert IntrinsicRefinement().tied_parameters(model) == (tie,)
+    assert IntrinsicRefinementParameters().tied_parameters(model) == (tie,)
     assert (
-        IntrinsicRefinement(is_equal_focal_length_shared=False).tied_parameters(model)
+        IntrinsicRefinementParameters(
+            is_equal_focal_length_shared=False
+        ).tied_parameters(model)
         == ()
     )
     assert (
-        IntrinsicRefinement(is_focal_length_refined=False).tied_parameters(model) == ()
+        IntrinsicRefinementParameters(is_focal_length_refined=False).tied_parameters(
+            model
+        )
+        == ()
     )
     unequal = PinholeCameraModel.create(fx=700.0, fy=705.0, cx=512.0, cy=384.0)
-    assert IntrinsicRefinement().tied_parameters(unequal) == ()
+    assert IntrinsicRefinementParameters().tied_parameters(unequal) == ()
 
 
 def test_intrinsic_refinement_rejects_unknown_parameter() -> None:
     with pytest.raises(ValueError, match="refined extra parameter"):
-        _ = IntrinsicRefinement(refined_extra_parameters=("k9",)).fixed_parameters(
-            _model(Lens.PINHOLE)
-        )
+        _ = IntrinsicRefinementParameters(
+            refined_extra_parameters=("k9",)
+        ).fixed_parameters(_model(Lens.PINHOLE))
 
 
 def test_scheduler(scene: SyntheticScene, graph: CorrespondenceGraph) -> None:

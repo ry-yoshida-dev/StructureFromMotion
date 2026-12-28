@@ -16,7 +16,7 @@ from structure_from_motion import (
     CorrespondenceGraph,
     PlanarAmbiguityResolver,
     PlanarResolutionMethod,
-    PlaneNormalPlanarConsistency,
+    PlaneNormalPlanarConsistencyScorer,
     RelativePoseMethod,
     StageTimer,
     StructureFromMotionParameters,
@@ -311,14 +311,14 @@ def test_plane_normals_score_each_candidate_against_neighbors() -> None:
     )
     view_graph = graph.view_graph
     middle = view_graph.pair_index(1, 2)
-    errors = PlaneNormalPlanarConsistency().errors(view_graph, middle, False)
+    errors = PlaneNormalPlanarConsistencyScorer().errors(view_graph, middle, False)
     # The middle pair shares image 1 with the first pair and image 2 with the last.
     assert errors.shape == (2, 2)
     selected = view_graph.pairs[middle].geometry.selected_pose_index
     assert float(np.max(cast(Float64Array, errors[selected]))) < math.radians(1.0)
     assert float(np.min(cast(Float64Array, errors[1 - selected]))) > math.radians(10.0)
     # Pairs that share too few inliers do not see the same plane.
-    unshared = PlaneNormalPlanarConsistency(minimum_shared_count=10_000)
+    unshared = PlaneNormalPlanarConsistencyScorer(minimum_shared_count=10_000)
     assert unshared.errors(view_graph, middle, False).shape == (2, 0)
 
 
@@ -330,7 +330,7 @@ def test_resolver_validates() -> None:
     with pytest.raises(ValueError, match="minimum shared count"):
         _ = PlanarAmbiguityResolver(minimum_shared_count=0)
     with pytest.raises(ValueError, match="minimum shared count"):
-        _ = PlaneNormalPlanarConsistency(minimum_shared_count=0)
+        _ = PlaneNormalPlanarConsistencyScorer(minimum_shared_count=0)
 
 
 def test_relative_pose_method_builds_solvers() -> None:
