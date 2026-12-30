@@ -132,6 +132,12 @@ class ScaleConsistentComponentSplitter:
         images = observation_images[is_consistent].astype(np.int64)
         order = np.lexsort((images, points))
         points, images = points[order], images[order]
+        # A track kept with two keypoints in one image counts once for the image.
+        is_distinct = np.ones(len(points), dtype=np.bool_)
+        is_distinct[1:] = np.not_equal(points[1:], points[:-1]) | np.not_equal(
+            images[1:], images[:-1]
+        )
+        points, images = points[is_distinct], images[is_distinct]
         image_count = len(positioned.positions.centers)
         # Every pair of images of a point, as the images that lie ``offset``
         # places apart in its run, for every offset below the longest run.

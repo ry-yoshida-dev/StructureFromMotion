@@ -107,13 +107,14 @@ class GlobalRetriangulator:
         Returns
         -------
         tuple[CorrespondenceGraph, list[ModelState]]
-            The graph whose tracks the models index, and the models; the
-            given graph and models when there is no round or no model.
+            The graph whose tracks the models index, and the models; without
+            a round, the graph of the given models, and without a model, the
+            given graph.
         """
         current = list(states)
-        if not current or self.round_count == 0:
+        if not current:
             return (graph, current)
-        retriangulated = graph
+        retriangulated = current[0].graph
         for _ in range(self.round_count):
             with timer.measure(MappingStage.CORRESPONDENCE_GRAPH):
                 retriangulated = graph.rebuilt(

@@ -14,21 +14,29 @@ from multi_view_geometry import (
     RandomPositionInitializer,
     RotationAveragingParameters,
 )
-from view_graph import ImagePair, ViewGraph
+from view_graph import (
+    ImagePair,
+    InconsistentTrackPolicy,
+    TrackBuilder,
+    ViewGraph,
+)
 
 from structure_from_motion import (
     AgreeingPairSelector,
     ConsistentMatchFilter,
     CorrespondenceGraph,
+    CorrespondenceParameters,
     FilterParameters,
     GlobalMapper,
     GlobalMapperParameters,
     GlobalRefiner,
     GlobalRetriangulator,
     GlobalRotationEstimator,
+    ImageFeatures,
     IncrementalMapperParameters,
     MapperMethod,
     MappingStage,
+    MatchedImages,
     ModelAdjuster,
     ModelState,
     ObservationFilter,
@@ -372,6 +380,80 @@ def test_a_wrong_pair_across_a_symmetric_scene_fuses_no_tracks() -> None:
         seen = owners[offsets[track] : offsets[track + 1]]
         mixed += len(set(cast(list[int], seen[seen >= 0].tolist()))) > 1
     assert mixed < 0.01 * model.point_count
+
+
+def test_models_without_retriangulation_index_the_returned_graph() -> None:
+    # Without a round, the models keep the graph of the trusted pairs, whose
+    # tracks differ from those of every pair once a wrong pair is dropped.
+    scene = RingScene(
+        image_count=30, track_lengths=None, point_count=400, wrong_pair_step=15
+    ).generate()
+    parameters = StructureFromMotionParameters(
+        mapper=GlobalMapperParameters(retriangulation_count=0)
+    )
+    result = StructureFromMotionPipeline(parameters).reconstruct(scene.images)
+    model = result.models[0]
+    graph = result.correspondence_graph
+    images = model.image_indices[model.observation_images]
+    observations = graph.observations.row_observations[
+        graph.keypoints.rows(images, model.observation_keypoints)
+    ]
+    assert np.all(observations >= 0)
+    assert np.array_equal(
+        graph.observations.track_indices[observations],
+        model.point_tracks[model.observation_points],
+    )
+
+
+def test_an_image_turned_in_place_keeps_its_matches(
+    scene: SyntheticScene,
+) -> None:
+    # The rays of a pure rotation meet nowhere, or behind the cameras under the
+    # noise, but the points that other images determine confirm the matches.
+    images = scene.images
+    intrinsic = images.intrinsics[0]
+    source = images.images[3]
+    angle = math.radians(6.0)
+    turn = np.array(
+        [
+            [math.cos(angle), 0.0, math.sin(angle)],
+            [0.0, 1.0, 0.0],
+            [-math.sin(angle), 0.0, math.cos(angle)],
+        ]
+    )
+    rays = np.asarray(intrinsic.unproject(source.keypoints).directions) @ turn.T
+    pixels = np.asarray(intrinsic.project(rays).pixels, dtype=np.float64)
+    pixels += np.random.default_rng(0).normal(0.0, 0.5, pixels.shape)
+    turned = len(images.images)
+    identity = np.stack([np.arange(len(pixels))] * 2, axis=1)
+    result = StructureFromMotionPipeline(GLOBAL).reconstruct(
+        MatchedImages(
+            intrinsics=images.intrinsics,
+            images=[*images.images, ImageFeatures(0, pixels)],
+            matches=ViewGraph(
+                turned + 1,
+                [*images.matches.pairs, ImagePair(3, turned, identity, None)],
+            ),
+        )
+    )
+    assert result.registration_ratio == 1.0
+    model = result.models[0]
+    counts = np.bincount(model.image_indices[model.observation_images])
+    assert counts[turned] > 0.95 * counts[3]
+
+
+def test_tracks_seen_twice_in_an_image_are_mapped(scene: SyntheticScene) -> None:
+    parameters = dataclasses.replace(
+        GLOBAL,
+        correspondence=CorrespondenceParameters(
+            track_builder=TrackBuilder(
+                inconsistency_policy=InconsistentTrackPolicy.KEEP
+            )
+        ),
+    )
+    result = StructureFromMotionPipeline(parameters).reconstruct(scene.images)
+    assert result.registration_ratio == 1.0
+    assert Accuracy.of(result.models[0], scene).max_rotation_error_degrees < 0.1
 
 
 def test_a_loop_cut_by_rotation_averaging_closes_again() -> None:

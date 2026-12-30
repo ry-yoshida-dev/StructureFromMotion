@@ -13,8 +13,10 @@ class RotationEstimate:
     Attributes
     ----------
     rotations : Float64Array
-        World-to-camera rotation of each image, (N, 3, 3); NaN where no kept
-        motion reaches the image.
+        World-to-camera rotation of each image, (N, 3, 3); NaN where no
+        motion of the last round of averaging reaches the image. An image all
+        of whose motions that round then dropped keeps its rotation, but is in
+        no component.
     is_motion_kept : BoolArray
         Whether each motion agrees with the rotations, (E,).
     image_components : IntegerArray

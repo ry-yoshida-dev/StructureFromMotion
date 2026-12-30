@@ -115,18 +115,23 @@ class GlobalMapperParameters(MapperParameters):
         Bundle adjustment; the global adjuster defaults to GLOMAP's Huber loss
         of one standard deviation (``thres_loss_function``) and 200 iterations
         (``max_num_iterations``), with the intrinsic refinement of the
-        incremental mapper.
+        incremental mapper. The local adjustment, its rounds, those of
+        ``global_refinement_count``, and the growth schedule belong to the
+        incremental mapper and are not used.
     triangulation : TriangulationParameters, optional
         Completion and re-triangulation of tracks; the reprojection thresholds
         default to GLOMAP's ``tri_complete_max_reproj_error`` and
         ``tri_merge_max_reproj_error`` of 15 pixels and the minimum angle to
         its ``tri_min_angle`` of 1 degree (``TriangulatorOptions``), and the
         adjustment and filter that follow apply the tighter threshold of
-        ``filtering``.
+        ``filtering``. The ``retriangulation_*`` settings belong to the
+        incremental mapper's re-triangulation of pairs and are not used.
     filtering : FilterParameters, optional
         Checks of observations, points, and images; the minimum triangulation
         angle defaults to GLOMAP's ``min_triangulation_angle`` of 1 degree and
-        the reprojection threshold to the incremental mapper's 4 pixels.
+        the reprojection threshold to the incremental mapper's 4 pixels. The
+        models are filtered once finished, so ``image_filter_start_count`` is
+        not used.
     adjustment_round_count : int, default 3
         Rounds of adjustment and filtering, GLOMAP's
         ``num_iteration_bundle_adjustment``.
