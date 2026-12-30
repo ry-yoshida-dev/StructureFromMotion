@@ -12,6 +12,7 @@ from structure_from_motion import (
     CorrespondenceGraph,
     FilterParameters,
     ImageFilter,
+    ModelAdjuster,
     ModelExporter,
     ObservationFilter,
     ReprojectionErrors,
@@ -52,6 +53,26 @@ def test_filter_removes_moved_points(
     used = np.flatnonzero(state.is_used)
     assert np.all(ReprojectionErrors.of_used(state, used) <= 4.0)
     assert np.all(state.used_counts[np.flatnonzero(state.is_triangulated)] >= 2)
+
+
+def test_filter_removes_points_whose_observations_adjustment_dropped(
+    scene: SyntheticScene, graph: CorrespondenceGraph
+) -> None:
+    state = true_state(scene, graph, [0, 1, 2, 3])
+    _ = TrackTriangulator().create_points(
+        state, np.arange(graph.observations.track_count), 4.0
+    )
+    # Points behind the cameras: adjustment drops all of their observations.
+    tracks = np.flatnonzero(state.is_triangulated)[:5]
+    center = np.mean(state.camera_centers[:4], axis=0)
+    state.set_points(tracks, center + 3.0 * (center - state.points[tracks]))
+    ModelAdjuster().adjust_global(state)
+    assert not np.any(state.used_counts[tracks])
+    _ = ObservationFilter().filter_errors(state, tracks[:2])
+    assert not np.any(state.is_triangulated[tracks[:2]])
+    _ = ObservationFilter().filter(state)
+    assert not np.any(state.is_triangulated[tracks])
+    assert int(np.min(ModelExporter.export(state).track_lengths)) >= 2
 
 
 def test_filter_removes_narrow_points(
@@ -105,6 +126,34 @@ def test_image_filter_deregisters_images_without_points(
     model = ModelExporter.export(state)
     assert cast(list[int], model.image_indices.tolist()) == [0, 1, 2, 3]
     assert np.all(np.bincount(model.observation_images) > 0)
+
+
+def test_image_filter_repeats_while_images_lose_their_points(
+    scene: SyntheticScene, graph: CorrespondenceGraph
+) -> None:
+    state = true_state(scene, graph, [0, 1, 2, 3])
+    _ = TrackTriangulator().create_points(
+        state, np.arange(graph.observations.track_count), 4.0
+    )
+    # Image 3 keeps 20 points that only image 2 also sees, and image 2 these and
+    # 30 others: without image 3, image 2 falls below the minimum of 50.
+    table = graph.observations
+    full = np.flatnonzero(state.is_triangulated & np.equal(state.used_counts, 4))
+    images, tracks = table.image_indices, table.track_indices
+    is_shared = np.isin(tracks, full[:20])
+    is_other = np.isin(tracks, full[20:50])
+    state.discard(
+        np.flatnonzero(
+            (np.less(images, 2) & is_shared)
+            | (np.equal(images, 2) & ~is_shared & ~is_other)
+            | (np.equal(images, 3) & ~is_shared)
+        )
+    )
+    counts = cast(list[int], state.image_used_counts.tolist())
+    assert counts[2:4] == [50, 20]
+    image_filter = ImageFilter(FilterParameters(minimum_image_observation_count=50))
+    assert image_filter.filter(state, is_final=True) == [2, 3]
+    assert np.all(state.image_used_counts[[0, 1]] >= 50)
 
 
 def test_image_filter_deregisters_bogus_cameras(

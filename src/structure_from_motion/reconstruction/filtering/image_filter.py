@@ -54,17 +54,23 @@ class ImageFilter:
             dtype=np.bool_,
         )
         image_intrinsics = state.graph.keypoints.image_intrinsics
-        is_failed = state.is_registered & (
-            is_bogus[image_intrinsics]
-            | (
-                state.image_used_counts
-                < self.parameters.minimum_image_observation_count
+        removed: list[int] = []
+        # Removing an image removes the points that only it and one other image
+        # saw, which may leave the other image with too few.
+        while True:
+            is_failed = state.is_registered & (
+                is_bogus[image_intrinsics]
+                | (
+                    state.image_used_counts
+                    < self.parameters.minimum_image_observation_count
+                )
             )
-        )
-        failed: list[int] = np.flatnonzero(is_failed).tolist()
-        for image in failed:
-            state.deregister(image)
-        return failed
+            failed: list[int] = np.flatnonzero(is_failed).tolist()
+            if not failed:
+                return sorted(removed)
+            for image in failed:
+                state.deregister(image)
+            removed.extend(failed)
 
     def is_bogus(self, intrinsic: SingleIntrinsic[CameraModel]) -> bool:
         """Return whether an intrinsic has a focal length or extra parameter out of bounds."""

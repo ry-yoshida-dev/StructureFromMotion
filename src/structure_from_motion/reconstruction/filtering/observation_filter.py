@@ -38,7 +38,7 @@ class ObservationFilter:
         """
         checked = self._checked(state, tracks)
         before = len(checked)
-        self._filter_errors(state, checked)
+        self._filter_errors(state, checked, tracks)
         remaining = checked[state.is_used[checked]]
         if len(remaining) > 0:
             table = state.graph.observations
@@ -71,15 +71,18 @@ class ObservationFilter:
         """
         checked = self._checked(state, tracks)
         before = len(checked)
-        self._filter_errors(state, checked)
+        self._filter_errors(state, checked, tracks)
         return before - int(np.count_nonzero(state.is_used[checked]))
 
-    def _filter_errors(self, state: ModelState, checked: IndexArray) -> None:
-        table = state.graph.observations
+    def _filter_errors(
+        self, state: ModelState, checked: IndexArray, tracks: IntegerArray | None
+    ) -> None:
         errors = ReprojectionErrors.of_used(state, checked)
         state.discard(checked[~(errors <= self.parameters.max_error_pixels)])
-        checked_tracks = np.unique(table.track_indices[checked])
-        state.remove_points(checked_tracks[state.used_counts[checked_tracks] < 2])
+        # Adjustment may already have dropped every observation of a point, so
+        # the points come from the tracks, not from their used observations.
+        points = np.flatnonzero(state.is_triangulated) if tracks is None else tracks
+        state.remove_points(points[state.used_counts[points] < 2])
 
     @staticmethod
     def _checked(state: ModelState, tracks: IntegerArray | None) -> IndexArray:
