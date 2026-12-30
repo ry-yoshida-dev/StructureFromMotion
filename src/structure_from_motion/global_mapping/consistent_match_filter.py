@@ -28,14 +28,14 @@ class ConsistentMatchFilter:
     length biased, while the matches of wrong pairs fail the checks. Tracks
     here are joined from matches before they are triangulated, so the checks
     select the matches: a match is kept when its two images belong to one
-    model, a point reprojects within ``max_error_pixels`` into both images, in
-    front of both cameras, and the model's points through either keypoint
-    reproject within it into the other image, as COLMAP's merge of tracks
-    requires. That point is the one triangulated from the two rays or one of
-    the model's points through the keypoints: the rays of two cameras at nearly
-    one center, as of a panoramic pair, meet nowhere or behind the cameras
-    under the noise, although other images determine their points. A wrong match
-    then fuses no tracks.
+    model, the point triangulated from its two rays reprojects within
+    ``max_error_pixels`` into both images, in front of both cameras, and the
+    model's points through either keypoint reproject within it into the other
+    image, as COLMAP's merge of tracks requires. A wrong match then fuses no
+    tracks. A match whose rays give no such point is kept too when a point of
+    the model uses both of its keypoints: the rays of two cameras at nearly one
+    center, as of a panoramic pair, meet nowhere or behind the cameras under the
+    noise, although other images determine their points.
 
     Parameters
     ----------
@@ -178,19 +178,18 @@ class ConsistentMatchFilter:
         )
         other = np.concatenate([np.arange(count, 2 * count), np.arange(count)])
         points = state.points[np.maximum(tracks, 0)]
-        own_errors = ReprojectionErrors.of_keypoints(state, images, rows, points)
         other_errors = ReprojectionErrors.of_keypoints(
             state, images[other], rows[other], points
         )
-        is_other_fit = np.less_equal(other_errors, self.max_error_pixels)
-        is_point_fit = ~has_point | is_other_fit
-        is_seen = (
-            has_point & is_other_fit & np.less_equal(own_errors, self.max_error_pixels)
+        is_point_fit = ~has_point | np.less_equal(other_errors, self.max_error_pixels)
+        is_used = has_point & state.is_used[np.maximum(observations, 0)]
+        is_joined: BoolArray = (
+            is_used[:count] & is_used[count:] & np.equal(tracks[:count], tracks[count:])
         )
         return (
             is_valid[:count]
             & is_valid[count:]
-            & (is_intersecting | is_seen[:count] | is_seen[count:])
+            & (is_intersecting | is_joined)
             & is_point_fit[:count]
             & is_point_fit[count:]
         )

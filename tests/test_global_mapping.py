@@ -405,41 +405,81 @@ def test_models_without_retriangulation_index_the_returned_graph() -> None:
     )
 
 
-def test_an_image_turned_in_place_keeps_its_matches(
-    scene: SyntheticScene,
-) -> None:
-    # The rays of a pure rotation meet nowhere, or behind the cameras under the
-    # noise, but the points that other images determine confirm the matches.
+def _with_an_image_turned_in_place(scene: SyntheticScene) -> SyntheticScene:
+    # A copy of image 3 at the same center, turned by 6 degrees and matched with it.
     images = scene.images
     intrinsic = images.intrinsics[0]
     source = images.images[3]
-    angle = math.radians(6.0)
-    turn = np.array(
-        [
-            [math.cos(angle), 0.0, math.sin(angle)],
-            [0.0, 1.0, 0.0],
-            [-math.sin(angle), 0.0, math.cos(angle)],
-        ]
-    )
+    turn = _turn(1, 6.0)
     rays = np.asarray(intrinsic.unproject(source.keypoints).directions) @ turn.T
     pixels = np.asarray(intrinsic.project(rays).pixels, dtype=np.float64)
     pixels += np.random.default_rng(0).normal(0.0, 0.5, pixels.shape)
     turned = len(images.images)
     identity = np.stack([np.arange(len(pixels))] * 2, axis=1)
-    result = StructureFromMotionPipeline(GLOBAL).reconstruct(
-        MatchedImages(
+    return dataclasses.replace(
+        scene,
+        images=MatchedImages(
             intrinsics=images.intrinsics,
             images=[*images.images, ImageFeatures(0, pixels)],
             matches=ViewGraph(
                 turned + 1,
                 [*images.matches.pairs, ImagePair(3, turned, identity, None)],
             ),
-        )
+        ),
+        rotations=np.concatenate([scene.rotations, turn @ scene.rotations[[3]]]),
+        translations=np.concatenate(
+            [scene.translations, scene.translations[[3]] @ turn.T]
+        ),
     )
+
+
+def test_an_image_turned_in_place_keeps_its_matches(
+    scene: SyntheticScene,
+) -> None:
+    # The rays of a pure rotation meet nowhere, or behind the cameras under the
+    # noise, but the points that other images determine confirm the matches.
+    turned_scene = _with_an_image_turned_in_place(scene)
+    turned = turned_scene.images.image_count - 1
+    result = StructureFromMotionPipeline(GLOBAL).reconstruct(turned_scene.images)
     assert result.registration_ratio == 1.0
     model = result.models[0]
     counts = np.bincount(model.image_indices[model.observation_images])
     assert counts[turned] > 0.95 * counts[3]
+
+
+def test_a_match_without_intersecting_rays_needs_a_point_that_uses_both_keypoints(
+    scene: SyntheticScene,
+) -> None:
+    turned_scene = _with_an_image_turned_in_place(scene)
+    image_count = turned_scene.images.image_count
+    turned = image_count - 1
+    graph = StructureFromMotionPipeline().correspondences(
+        turned_scene.images, StageTimer()
+    )
+    # The turned camera moves by a thousandth of a unit to the right, and the wrong
+    # matches by 8 pixels to the right, so that their rays meet behind the cameras.
+    # The points of the model reproject within the 15 pixels of the filter, but do
+    # not use the moved keypoints. No point confirms the right matches that no
+    # third image sees.
+    pair = graph.view_graph.pair(3, turned)
+    is_moved = np.arange(pair.match_count) < 50
+    pixels = graph.keypoints.pixels.copy()
+    rows = cast(IntegerArray, graph.keypoints.offsets[turned] + pair.matches[:, 1])
+    pixels[rows[is_moved], 0] += 8.0
+    moved = dataclasses.replace(
+        graph, keypoints=dataclasses.replace(graph.keypoints, pixels=pixels)
+    )
+    translations = turned_scene.translations.copy()
+    translations[turned, 0] -= 1e-3
+    shifted_scene = dataclasses.replace(turned_scene, translations=translations)
+    state = true_state(shifted_scene, moved, list(range(image_count)))
+    _ = TrackTriangulator().create_points(
+        state, np.arange(moved.observations.track_count), 4.0
+    )
+    kept = ConsistentMatchFilter().view_graph(moved, [state]).pair(3, turned)
+    is_kept = np.isin(pair.matches[:, 1], kept.matches[:, 1])
+    assert np.count_nonzero(is_kept[is_moved]) == 0
+    assert np.mean(is_kept[~is_moved]) > 0.9
 
 
 def test_tracks_seen_twice_in_an_image_are_mapped(scene: SyntheticScene) -> None:
