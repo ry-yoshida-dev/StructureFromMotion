@@ -4,12 +4,18 @@ from typing import cast
 
 import numpy as np
 from array_type import Float64Array, IndexArray, IntegerArray
+from camera_parameter import EquirectangularCameraModel
 
 from .state import ModelState
 
 
 class ReprojectionErrors:
-    """Exact reprojection errors in pixels through each image's camera model."""
+    """
+    Exact reprojection errors in pixels through each image's camera model.
+
+    A panorama continues at its opposite side, so its horizontal errors are taken
+    the short way around: pixels on either side of the seam are close.
+    """
 
     @staticmethod
     def of(
@@ -89,7 +95,12 @@ class ReprojectionErrors:
             with np.errstate(invalid="ignore"):
                 projected = intrinsic.project(camera_points[members])
             pixels = np.asarray(projected.pixels, dtype=np.float64)
-            distances = np.linalg.norm(pixels - observed[members], axis=-1)
+            differences = pixels - observed[members]
+            model = intrinsic.camera_model
+            if isinstance(model, EquirectangularCameraModel):
+                turn = 2.0 * np.pi * float(model.fx)
+                differences[:, 0] -= turn * np.round(differences[:, 0] / turn)
+            distances = np.linalg.norm(differences, axis=-1)
             errors[members] = np.where(
                 np.asarray(projected.is_valid, dtype=np.bool_), distances, np.inf
             )

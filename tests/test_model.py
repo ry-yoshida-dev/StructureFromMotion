@@ -4,12 +4,18 @@ from typing import cast
 
 import numpy as np
 from array_type import Float64Array
+from camera_parameter import EquirectangularCameraModel, PixelOrigin, SingleIntrinsic
+from view_graph import ImagePair, ViewGraph
 
 from structure_from_motion import (
     CorrespondenceGraph,
+    ImageFeatures,
+    MatchedImages,
     ModelAdjuster,
     ModelState,
     ObservationFilter,
+    StageTimer,
+    StructureFromMotionPipeline,
     TrackTriangulator,
 )
 
@@ -103,3 +109,42 @@ def test_reset_restores_the_initial_model(
     assert cast(list[int], state.registration_failures.tolist())[5] == 1
     _assert_counters_consistent(state)
     assert int(np.sum(state.visible_counts)) == 0
+
+
+def test_observations_across_the_seam_of_a_panorama_are_used() -> None:
+    # The first point is behind both cameras, a quarter of a pixel from the seam,
+    # and its keypoints lie on opposite edges of the images.
+    width, height = 2000, 1000
+    intrinsic = SingleIntrinsic(
+        camera_model=EquirectangularCameraModel.from_image_size(
+            width=width, height=height, corner_offset=-0.5
+        ),
+        image_size=np.array([width, height]),
+        pixel_origin=PixelOrigin.CENTER,
+    )
+    points = np.random.default_rng(0).uniform(-5.0, 5.0, (60, 3))
+    points[0] = [5.0 * np.pi / (2.0 * width), 0.5, -5.0]
+    translations: list[Float64Array] = [np.zeros(3), np.array([0.0, 1.0, 0.0])]
+    pixels = [
+        intrinsic.project(points + offset).pixels.astype(np.float64)
+        for offset in translations
+    ]
+    pixels[1][0, 0] -= width - 0.5
+    images = MatchedImages(
+        intrinsics=[intrinsic],
+        images=[ImageFeatures(0, keypoints) for keypoints in pixels],
+        matches=ViewGraph(
+            2, [ImagePair(0, 1, np.repeat(np.arange(60)[:, None], 2, axis=1), None)]
+        ),
+    )
+    graph = StructureFromMotionPipeline().correspondences(images, StageTimer())
+    state = ModelState(graph, np.ones(2, dtype=np.bool_))
+    for image, translation in enumerate(translations):
+        state.register(image, np.eye(3), translation)
+    _ = TrackTriangulator().create_points(
+        state, np.arange(graph.observations.track_count), 4.0
+    )
+    rows = graph.keypoints.rows(np.array([0, 1]), np.array([0, 0]))
+    observations = graph.observations.row_observations[rows]
+    assert np.all(observations >= 0)
+    assert np.all(state.is_used[observations])
