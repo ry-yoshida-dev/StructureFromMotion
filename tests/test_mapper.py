@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import copy
 import dataclasses
+import pickle
 from dataclasses import dataclass, field
 from typing import cast, override
 
@@ -459,6 +461,23 @@ def test_result_api(small_scene: SyntheticScene) -> None:
     )
     assert timings.of(MappingStage.TWO_VIEW_ESTIMATION) > 0.0
     assert timings.of(MappingStage.REGISTRATION) > 0.0
+
+
+def test_a_result_can_be_saved_and_copied(small_scene: SyntheticScene) -> None:
+    result = _reconstruct(small_scene)
+    for again in (
+        cast(MappingResult, pickle.loads(pickle.dumps(result))),
+        copy.deepcopy(result),
+    ):
+        assert again.timings.seconds == result.timings.seconds
+        with pytest.raises(TypeError):
+            cast(dict[MappingStage, float], again.timings.seconds)[
+                MappingStage.REGISTRATION
+            ] = 0.0
+        np.testing.assert_array_equal(again.models[0].points, result.models[0].points)
+        np.testing.assert_array_equal(
+            again.models[0].rotations, result.models[0].rotations
+        )
 
 
 def test_mapper_parameters_validate() -> None:

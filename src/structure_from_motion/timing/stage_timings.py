@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import override
 
 from .mapping_stage import MappingStage
 
@@ -26,6 +27,13 @@ class StageTimings:
             stage: float(self.seconds.get(stage, 0.0)) for stage in MappingStage
         }
         object.__setattr__(self, "seconds", MappingProxyType(complete))
+
+    @override
+    def __reduce__(
+        self,
+    ) -> tuple[type[StageTimings], tuple[dict[MappingStage, float]]]:
+        """Rebuild from a plain dictionary, as a read-only view cannot be pickled."""
+        return type(self), (dict(self.seconds),)
 
     @property
     def total(self) -> float:
