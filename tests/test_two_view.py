@@ -161,6 +161,23 @@ def test_verify_marks_too_few_matches_degenerate() -> None:
     assert len(inliers) == 0
 
 
+def test_verify_keeps_noisy_pairs_at_the_minimum_inlier_count() -> None:
+    # Fifteen correct matches with a pixel of noise are the minimum: a model
+    # from one sample often misses some of them, so one sample is not enough.
+    generator = np.random.default_rng(0)
+    counts: list[int] = []
+    for _ in range(40):
+        first, second = _rays(generator, _rotation(0.3), np.array([2.0, 0.3, 0.0]), 15)
+        first += generator.normal(0.0, 1.0 / 700.0, first.shape)
+        second += generator.normal(0.0, 1.0 / 700.0, second.shape)
+        first /= np.linalg.norm(first, axis=1, keepdims=True)
+        second /= np.linalg.norm(second, axis=1, keepdims=True)
+        _, inliers = TwoViewEstimator().verify(first, second, _THRESHOLD, None)
+        counts.append(len(inliers))
+    # One pair misses the minimum however many samples are drawn.
+    assert counts.count(15) >= 39
+
+
 def test_verify_stops_sampling_once_the_minimum_inlier_count_would_be_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

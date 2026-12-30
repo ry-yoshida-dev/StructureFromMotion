@@ -43,7 +43,7 @@ class ConsensusParameters:
         absolute pose, with at least 100 trials and three times the trials its
         confidence asks for; this package instead runs MAGSAC++ with PROSAC and
         local optimization at one confidence for every stage, and takes no
-        minimum of trials.
+        minimum of trials except where two-view estimation caps them.
     max_iterations : int, default 10000
         Most minimal samples per run, COLMAP's ``max_num_trials`` of two-view
         geometry and absolute pose.

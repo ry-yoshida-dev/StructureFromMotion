@@ -27,6 +27,9 @@ from .configuration import TwoViewConfiguration
 from .geometry import TwoViewGeometry
 from .parameters import TwoViewParameters
 
+_MINIMUM_ITERATION_COUNT = 20
+"""Fewest samples that may be drawn: noise spoils about a fifth of the all-inlier ones."""
+
 
 @dataclass(frozen=True)
 class TwoViewEstimator:
@@ -367,8 +370,9 @@ class TwoViewEstimator:
         inlier_count: float, row_count: int, sample_size: int, confidence: float
     ) -> int | None:
         # Samples after which a model with ``inlier_count`` inliers among the rows
-        # would have been drawn from an all-inlier sample at the confidence; None
-        # when no sample can be all-inlier.
+        # would have been drawn from an all-inlier sample at the confidence, but
+        # not below the minimum, since a sample of noisy inliers may miss some of
+        # the others; None when no sample can be all-inlier.
         probability = float(
             TerminationCriterion.all_inlier_probability(
                 np.array(math.ceil(inlier_count), dtype=np.float64),
@@ -379,8 +383,11 @@ class TwoViewEstimator:
         if probability <= 0.0:
             return None
         if probability >= 1.0:
-            return 1
-        return math.ceil(math.log1p(-confidence) / math.log1p(-probability))
+            return _MINIMUM_ITERATION_COUNT
+        return max(
+            _MINIMUM_ITERATION_COUNT,
+            math.ceil(math.log1p(-confidence) / math.log1p(-probability)),
+        )
 
     @staticmethod
     def _inliers[ModelT](
