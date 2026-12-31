@@ -64,7 +64,7 @@ class CorrespondenceGraphBuilder:
             keypoints=keypoints,
             view_graph=graph,
             tracks=tracks,
-            observations=ObservationTable.of(tracks, keypoints),
+            observations=ObservationTable.from_tracks(tracks, keypoints),
             track_builder=parameters.track_builder,
             is_focal_length_known=np.array(
                 images.is_focal_length_known, dtype=np.bool_

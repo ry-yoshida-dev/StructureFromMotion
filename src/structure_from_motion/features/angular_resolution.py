@@ -11,7 +11,9 @@ class AngularResolution:
     """Angle subtended by one pixel, which turns pixel thresholds into angles."""
 
     @staticmethod
-    def of(intrinsics: Sequence[SingleIntrinsic[CameraModel]]) -> Float64Array:
+    def from_intrinsics(
+        intrinsics: Sequence[SingleIntrinsic[CameraModel]],
+    ) -> Float64Array:
         """
         Return the angle in radians of one pixel of each intrinsic, with shape (K,).
 

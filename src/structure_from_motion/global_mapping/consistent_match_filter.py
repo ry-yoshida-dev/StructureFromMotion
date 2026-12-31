@@ -162,7 +162,7 @@ class ConsistentMatchFilter:
         triangulated = self.triangulator.triangulate(
             ViewRays(centers, directions), groups, count
         )
-        errors = ReprojectionErrors.of_keypoints(
+        errors = ReprojectionErrors.compute_from_keypoints(
             state, images, rows, triangulated.points[groups]
         )
         is_fit = np.less_equal(errors, self.max_error_pixels)
@@ -178,7 +178,7 @@ class ConsistentMatchFilter:
         )
         other = np.concatenate([np.arange(count, 2 * count), np.arange(count)])
         points = state.points[np.maximum(tracks, 0)]
-        other_errors = ReprojectionErrors.of_keypoints(
+        other_errors = ReprojectionErrors.compute_from_keypoints(
             state, images[other], rows[other], points
         )
         is_point_fit = ~has_point | np.less_equal(other_errors, self.max_error_pixels)

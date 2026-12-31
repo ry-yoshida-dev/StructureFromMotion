@@ -98,7 +98,7 @@ def test_builder_filters_pairs(
     )
     images = scene.images
     subset = type(images)(images.intrinsics, images.images[:4], ViewGraph(4, []))
-    keypoints = KeypointTable.of(subset, 1.0)
+    keypoints = KeypointTable.from_images(subset, 1.0)
     builder = CorrespondenceGraphBuilder(
         CorrespondenceParameters(is_panoramic_pair_used=is_panoramic_pair_used)
     )

@@ -457,10 +457,10 @@ def test_result_api(small_scene: SyntheticScene) -> None:
     assert model.camera_centers.shape == (model.image_count, 3)
     timings = result.timings
     assert timings.total == pytest.approx(
-        sum(timings.of(stage) for stage in MappingStage)
+        sum(timings.get_seconds(stage) for stage in MappingStage)
     )
-    assert timings.of(MappingStage.TWO_VIEW_ESTIMATION) > 0.0
-    assert timings.of(MappingStage.REGISTRATION) > 0.0
+    assert timings.get_seconds(MappingStage.TWO_VIEW_ESTIMATION) > 0.0
+    assert timings.get_seconds(MappingStage.REGISTRATION) > 0.0
 
 
 def test_a_result_can_be_saved_and_copied(small_scene: SyntheticScene) -> None:

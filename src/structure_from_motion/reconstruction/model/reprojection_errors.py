@@ -18,7 +18,7 @@ class ReprojectionErrors:
     """
 
     @staticmethod
-    def of(
+    def compute(
         state: ModelState, observations: IndexArray, points: Float64Array
     ) -> Float64Array:
         """
@@ -42,7 +42,7 @@ class ReprojectionErrors:
             camera.
         """
         table = state.graph.observations
-        return ReprojectionErrors.of_keypoints(
+        return ReprojectionErrors.compute_from_keypoints(
             state,
             table.image_indices[observations],
             table.keypoint_rows[observations],
@@ -50,7 +50,7 @@ class ReprojectionErrors:
         )
 
     @staticmethod
-    def of_keypoints(
+    def compute_from_keypoints(
         state: ModelState,
         images: IntegerArray,
         rows: IntegerArray,
@@ -107,7 +107,7 @@ class ReprojectionErrors:
         return errors
 
     @staticmethod
-    def of_used(state: ModelState, observations: IndexArray) -> Float64Array:
+    def compute_used(state: ModelState, observations: IndexArray) -> Float64Array:
         """Return the reprojection errors of observations of their tracks' points."""
         tracks = state.graph.observations.track_indices[observations]
-        return ReprojectionErrors.of(state, observations, state.points[tracks])
+        return ReprojectionErrors.compute(state, observations, state.points[tracks])

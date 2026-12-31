@@ -40,6 +40,6 @@ class StageTimings:
         """Return the summed seconds of all stages."""
         return sum(self.seconds.values())
 
-    def of(self, stage: MappingStage) -> float:
+    def get_seconds(self, stage: MappingStage) -> float:
         """Return the seconds spent in ``stage``."""
         return self.seconds[stage]

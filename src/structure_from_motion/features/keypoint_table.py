@@ -36,7 +36,9 @@ class KeypointTable:
     image_intrinsics: IntegerArray
 
     @classmethod
-    def of(cls, images: MatchedImages, standard_deviation: float) -> KeypointTable:
+    def from_images(
+        cls, images: MatchedImages, standard_deviation: float
+    ) -> KeypointTable:
         """
         Stack the keypoints of ``images``.
 

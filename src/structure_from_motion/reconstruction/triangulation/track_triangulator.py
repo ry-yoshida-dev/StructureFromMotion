@@ -144,7 +144,7 @@ class TrackTriangulator:
         candidates = observations[is_candidate]
         if len(candidates) == 0:
             return 0
-        errors = ReprojectionErrors.of_used(state, candidates)
+        errors = ReprojectionErrors.compute_used(state, candidates)
         accepted = candidates[errors <= self.parameters.continuation_max_error_pixels]
         state.use(accepted)
         return len(accepted)
@@ -186,7 +186,7 @@ class TrackTriangulator:
             triangulated = triangulator.triangulate(
                 ViewRays(centers, directions), local, len(track_ids)
             )
-            errors = ReprojectionErrors.of(
+            errors = ReprojectionErrors.compute(
                 state, candidates, triangulated.points[local]
             )
             is_inlier = np.less_equal(errors, max_error_pixels)

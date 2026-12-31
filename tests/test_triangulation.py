@@ -49,7 +49,7 @@ def test_create_points_triangulates_tracks(
     )
     assert np.median(errors) < 2e-2
     used_observations = np.flatnonzero(state.is_used)
-    assert np.all(ReprojectionErrors.of_used(state, used_observations) <= 4.0)
+    assert np.all(ReprojectionErrors.compute_used(state, used_observations) <= 4.0)
     assert np.all(
         state.is_registered[graph.observations.image_indices[used_observations]]
     )

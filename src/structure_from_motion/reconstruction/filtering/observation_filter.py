@@ -77,7 +77,7 @@ class ObservationFilter:
     def _filter_errors(
         self, state: ModelState, checked: IndexArray, tracks: IntegerArray | None
     ) -> None:
-        errors = ReprojectionErrors.of_used(state, checked)
+        errors = ReprojectionErrors.compute_used(state, checked)
         state.discard(checked[~(errors <= self.parameters.max_error_pixels)])
         # Adjustment may already have dropped every observation of a point, so
         # the points come from the tracks, not from their used observations.

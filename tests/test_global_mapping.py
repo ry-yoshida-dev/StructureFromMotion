@@ -80,9 +80,9 @@ def test_scenario_accuracy(name: str) -> None:
     assert accuracy.max_center_error < scenario.max_center_error
     assert model.mean_reprojection_error < scenario.max_reprojection_error
     assert model.point_count > 0.5 * scenario.generator.point_count
-    assert result.timings.of(MappingStage.ROTATION_AVERAGING) > 0.0
-    assert result.timings.of(MappingStage.GLOBAL_POSITIONING) > 0.0
-    assert result.timings.of(MappingStage.REGISTRATION) == 0.0
+    assert result.timings.get_seconds(MappingStage.ROTATION_AVERAGING) > 0.0
+    assert result.timings.get_seconds(MappingStage.GLOBAL_POSITIONING) > 0.0
+    assert result.timings.get_seconds(MappingStage.REGISTRATION) == 0.0
 
 
 def test_disconnected_components_give_one_model_each() -> None:
@@ -192,7 +192,7 @@ def test_defaults_follow_glomap() -> None:
 def test_rotation_averaging_drops_a_wrong_motion(
     scene: SyntheticScene, graph: CorrespondenceGraph
 ) -> None:
-    motions = RelativeMotions.of(graph, 30)
+    motions = RelativeMotions.from_graph(graph, 30)
     rotations = motions.rotations.copy()
     angle = math.radians(40.0)
     turn = np.array(
@@ -280,7 +280,7 @@ def test_only_the_estimator_supplies_the_rotation_weights() -> None:
 def test_the_tracks_are_joined_anew_from_the_trusted_pairs(
     graph: CorrespondenceGraph,
 ) -> None:
-    motions = RelativeMotions.of(graph, 30)
+    motions = RelativeMotions.from_graph(graph, 30)
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
     is_trusted = AgreeingPairSelector(math.radians(10.0), 30).mask(
         graph, motions, estimate
@@ -333,7 +333,7 @@ def test_a_planar_pair_resolved_to_the_wrong_pose_is_trusted_by_its_other() -> N
         pair.match_scores,
     )
     wrong = dataclasses.replace(graph, view_graph=ViewGraph(graph.image_count, pairs))
-    motions = RelativeMotions.of(wrong, 30)
+    motions = RelativeMotions.from_graph(wrong, 30)
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
     position = int(np.flatnonzero(np.equal(motions.pair_indices, index)).item(0))
     assert not estimate.is_motion_kept[position]
@@ -557,7 +557,7 @@ def test_models_start_from_the_observations_within_the_angle(
 ) -> None:
     # A camera whose focal length is not known accepts twice the angle, as in
     # GLOMAP's FilterTracksByAngle.
-    motions = RelativeMotions.of(graph, 30)
+    motions = RelativeMotions.from_graph(graph, 30)
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
     unknown = dataclasses.replace(graph, is_focal_length_known=np.array([False]))
     images = np.arange(graph.image_count)
@@ -578,7 +578,7 @@ def test_models_start_from_the_observations_within_the_angle(
 def test_long_tracks_are_subsampled_across_the_images(
     graph: CorrespondenceGraph,
 ) -> None:
-    motions = RelativeMotions.of(graph, 30)
+    motions = RelativeMotions.from_graph(graph, 30)
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
     state = ModelState(graph, np.ones(graph.image_count, dtype=np.bool_))
     positioner = TrackPositioner(max_track_length=4, minimum_image_observation_count=0)
@@ -606,7 +606,7 @@ def test_every_image_keeps_its_floor_of_observations(
     # Two of 16 observations per point leave each image 50 in expectation and
     # some fewer than 60; the floor lifts every image to 60, and every point
     # keeps at least two.
-    motions = RelativeMotions.of(graph, 30)
+    motions = RelativeMotions.from_graph(graph, 30)
     estimate = GlobalRotationEstimator().estimate(motions, graph.image_count)
     state = ModelState(graph, np.ones(graph.image_count, dtype=np.bool_))
     positioner = TrackPositioner(
@@ -638,8 +638,8 @@ def test_pairs_below_the_inlier_ratio_give_no_motion(
         assert verified.geometry.inlier_ratio == verified.match_count / distinct
     ratios = [pair.geometry.inlier_ratio for pair in graph.view_graph.pairs]
     threshold = float(np.median(ratios))
-    every = RelativeMotions.of(graph, 30)
-    kept = RelativeMotions.of(graph, 30, threshold)
+    every = RelativeMotions.from_graph(graph, 30)
+    kept = RelativeMotions.from_graph(graph, 30, threshold)
     assert 0 < kept.count < every.count
     for index in cast(list[int], kept.pair_indices.tolist()):
         assert ratios[index] >= threshold
@@ -684,7 +684,7 @@ def test_each_rigid_component_of_one_rotation_component_starts_a_model(
     # Rotations that one component holds together while the positions fall
     # apart into two rigid components give a model for each.
     estimate = GlobalRotationEstimator().estimate(
-        RelativeMotions.of(graph, 30), graph.image_count
+        RelativeMotions.from_graph(graph, 30), graph.image_count
     )
     assert estimate.component_count == 1
     mapper = GlobalMapperParameters(minimum_model_size=3).build_mapper()

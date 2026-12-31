@@ -76,7 +76,9 @@ class StructureFromMotionPipeline:
         """
         parameters = self.parameters
         with timer.measure(MappingStage.TWO_VIEW_ESTIMATION):
-            keypoints = KeypointTable.of(images, parameters.keypoint_standard_deviation)
+            keypoints = KeypointTable.from_images(
+                images, parameters.keypoint_standard_deviation
+            )
             counts = np.diff(keypoints.offsets)
             rows = np.arange(len(keypoints.pixels))
             rays, is_valid = keypoints.rays(

@@ -36,5 +36,5 @@ class ModelExporter:
             ),
             observation_pixels=graph.keypoints.pixels[rows].copy(),
             observation_covariances=graph.keypoints.covariances[rows].copy(),
-            reprojection_errors=ReprojectionErrors.of_used(state, observations),
+            reprojection_errors=ReprojectionErrors.compute_used(state, observations),
         )

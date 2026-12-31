@@ -47,7 +47,7 @@ class ObservationTable:
     row_observations: IntegerArray
 
     @classmethod
-    def of(cls, tracks: Tracks, keypoints: KeypointTable) -> ObservationTable:
+    def from_tracks(cls, tracks: Tracks, keypoints: KeypointTable) -> ObservationTable:
         """Index the observations of ``tracks``, whose keypoints are in ``keypoints``."""
         images = np.asarray(tracks.image_indices, dtype=np.int64)
         track_offsets = np.zeros(tracks.track_count + 1, dtype=np.int64)

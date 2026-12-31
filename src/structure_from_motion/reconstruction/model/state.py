@@ -44,7 +44,9 @@ class ModelState:
         self._initial_is_ray_valid: BoolArray = is_valid
         self._rays: Float64Array = rays.copy()
         self._is_ray_valid: BoolArray = is_valid.copy()
-        self._resolutions: Float64Array = AngularResolution.of(self._intrinsics)
+        self._resolutions: Float64Array = AngularResolution.from_intrinsics(
+            self._intrinsics
+        )
         self._is_available: BoolArray = np.array(is_available, dtype=np.bool_)
         self._rotations: Float64Array = np.tile(np.eye(3), (image_count, 1, 1))
         self._translations: Float64Array = np.zeros((image_count, 3))
@@ -316,7 +318,7 @@ class ModelState:
         )
         self._rays[members] = rays
         self._is_ray_valid[members] = is_valid
-        self._resolutions = AngularResolution.of(self._intrinsics)
+        self._resolutions = AngularResolution.from_intrinsics(self._intrinsics)
         self._recount_visible()
 
     def reset(self) -> None:
@@ -324,7 +326,7 @@ class ModelState:
         self._intrinsics = list(self._graph.intrinsics)
         self._rays[:] = self._initial_rays
         self._is_ray_valid[:] = self._initial_is_ray_valid
-        self._resolutions = AngularResolution.of(self._intrinsics)
+        self._resolutions = AngularResolution.from_intrinsics(self._intrinsics)
         self._is_registered[:] = False
         self._is_filtered[:] = False
         self._registration_order.clear()

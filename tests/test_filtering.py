@@ -51,7 +51,7 @@ def test_filter_removes_moved_points(
     table = graph.observations
     assert not np.any(state.is_used[np.isin(table.track_indices, tracks)])
     used = np.flatnonzero(state.is_used)
-    assert np.all(ReprojectionErrors.of_used(state, used) <= 4.0)
+    assert np.all(ReprojectionErrors.compute_used(state, used) <= 4.0)
     assert np.all(state.used_counts[np.flatnonzero(state.is_triangulated)] >= 2)
 
 

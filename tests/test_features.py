@@ -70,7 +70,7 @@ def test_matched_images_validate_references() -> None:
 def test_keypoint_table_rows_covariances_and_rays() -> None:
     covariances = np.tile(np.diag([4.0, 9.0]), (3, 1, 1))
     images = _images(covariances)
-    table = KeypointTable.of(images, standard_deviation=0.5)
+    table = KeypointTable.from_images(images, standard_deviation=0.5)
     np.testing.assert_array_equal(table.offsets, [0, 3, 5])
     np.testing.assert_array_equal(
         table.rows(np.array([1, 0]), np.array([1, 2])), [4, 2]
@@ -88,11 +88,11 @@ def test_keypoint_table_rows_covariances_and_rays() -> None:
         projected = intrinsic.project(rays[[row]])
         np.testing.assert_allclose(projected.pixels, table.pixels[[row]], atol=1e-6)
     with pytest.raises(ValueError, match="standard deviation"):
-        _ = KeypointTable.of(images, standard_deviation=0.0)
+        _ = KeypointTable.from_images(images, standard_deviation=0.0)
 
 
 def test_angular_resolution_is_inverse_focal_length() -> None:
-    resolutions = AngularResolution.of(
+    resolutions = AngularResolution.from_intrinsics(
         [Lens.PINHOLE.intrinsic(700.0), Lens.FISHEYE.intrinsic(700.0)]
     )
     np.testing.assert_allclose(resolutions, [1.0 / 700.0, 1.0 / 350.0])

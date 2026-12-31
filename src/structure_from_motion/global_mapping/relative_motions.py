@@ -48,7 +48,7 @@ class RelativeMotions:
     inlier_counts: IntegerArray
 
     @classmethod
-    def of(
+    def from_graph(
         cls,
         graph: CorrespondenceGraph,
         minimum_inlier_count: int,

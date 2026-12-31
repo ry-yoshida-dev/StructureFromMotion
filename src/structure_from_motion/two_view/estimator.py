@@ -85,7 +85,7 @@ class TwoViewEstimator:
         ViewGraph[TwoViewGeometry]
             Every pair with its geometry and only its inlier matches and scores.
         """
-        resolutions = AngularResolution.of(images.intrinsics)[
+        resolutions = AngularResolution.from_intrinsics(images.intrinsics)[
             keypoints.image_intrinsics
         ]
         offsets = cast(list[int], keypoints.offsets.tolist())

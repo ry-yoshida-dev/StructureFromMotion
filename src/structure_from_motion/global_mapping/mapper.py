@@ -137,7 +137,7 @@ class GlobalMapper(Mapper):
         if self.view_graph_calibrator is not None:
             with timer.measure(MappingStage.VIEW_GRAPH_CALIBRATION):
                 graph = self.view_graph_calibrator.calibrate(graph)
-        motions = RelativeMotions.of(
+        motions = RelativeMotions.from_graph(
             graph, self.minimum_inlier_count, self.minimum_inlier_ratio
         )
         with timer.measure(MappingStage.ROTATION_AVERAGING):

@@ -94,7 +94,7 @@ class CorrespondenceGraph:
             keypoints=self.keypoints,
             view_graph=view_graph,
             tracks=tracks,
-            observations=ObservationTable.of(tracks, self.keypoints),
+            observations=ObservationTable.from_tracks(tracks, self.keypoints),
             track_builder=self.track_builder,
             is_focal_length_known=self.is_focal_length_known,
         )
