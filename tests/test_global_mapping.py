@@ -75,7 +75,7 @@ def test_scenario_accuracy(name: str) -> None:
     assert result.registration_ratio == 1.0
     assert len(result.models) == 1
     model = result.models[0]
-    accuracy = Accuracy.of(model, scene)
+    accuracy = Accuracy.from_model(model, scene)
     assert accuracy.max_rotation_error_degrees < scenario.max_rotation_error_degrees
     assert accuracy.max_center_error < scenario.max_center_error
     assert model.mean_reprojection_error < scenario.max_reprojection_error
@@ -97,7 +97,7 @@ def test_disconnected_components_give_one_model_each() -> None:
     for index, model in enumerate(result.models):
         assert len(np.unique(scene.image_components[model.image_indices])) == 1
         assert np.all(np.equal(result.image_models[model.image_indices], index))
-        accuracy = Accuracy.of(model, scene)
+        accuracy = Accuracy.from_model(model, scene)
         assert accuracy.max_rotation_error_degrees < 0.1
         assert accuracy.max_center_error < 2e-3
 
@@ -358,7 +358,7 @@ def test_a_wrong_pair_across_a_symmetric_scene_fuses_no_tracks() -> None:
     result = StructureFromMotionPipeline(GLOBAL).reconstruct(scene.images)
     assert result.registration_ratio == 1.0
     model = result.models[0]
-    accuracy = Accuracy.of(model, scene)
+    accuracy = Accuracy.from_model(model, scene)
     assert accuracy.max_rotation_error_degrees < 0.04
     assert accuracy.max_center_error < 1e-3
     graph = result.correspondence_graph
@@ -493,7 +493,7 @@ def test_tracks_seen_twice_in_an_image_are_mapped(scene: SyntheticScene) -> None
     )
     result = StructureFromMotionPipeline(parameters).reconstruct(scene.images)
     assert result.registration_ratio == 1.0
-    assert Accuracy.of(result.models[0], scene).max_rotation_error_degrees < 0.1
+    assert Accuracy.from_model(result.models[0], scene).max_rotation_error_degrees < 0.1
 
 
 def test_a_loop_cut_by_rotation_averaging_closes_again() -> None:
@@ -508,7 +508,7 @@ def test_a_loop_cut_by_rotation_averaging_closes_again() -> None:
     result = StructureFromMotionPipeline(GLOBAL).reconstruct(scene.images)
     assert result.registration_ratio == 1.0
     model = result.models[0]
-    accuracy = Accuracy.of(model, scene)
+    accuracy = Accuracy.from_model(model, scene)
     assert accuracy.max_rotation_error_degrees < 0.13
     focal_length = float(np.asarray(model.intrinsics[0].camera_model.fx))
     assert abs(focal_length - 700.0) < 1.0
@@ -534,7 +534,7 @@ def test_view_graph_calibration_corrects_a_wrong_focal_length(
     result = StructureFromMotionPipeline(GLOBAL).reconstruct(images)
     assert result.registration_ratio == 1.0
     model = result.models[0]
-    assert Accuracy.of(model, scene).max_rotation_error_degrees < 0.2
+    assert Accuracy.from_model(model, scene).max_rotation_error_degrees < 0.2
     angles = PoseConsistency.angles(model, result.correspondence_graph)
     assert np.median(angles) < 0.2
     assert np.percentile(angles, 95) < 0.5

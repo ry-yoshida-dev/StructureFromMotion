@@ -45,7 +45,7 @@ class Accuracy:
     median_point_error: float
 
     @classmethod
-    def of(cls, model: ReconstructedModel, scene: SyntheticScene) -> Accuracy:
+    def from_model(cls, model: ReconstructedModel, scene: SyntheticScene) -> Accuracy:
         """Align ``model`` to the truth of its images and measure its errors."""
         images = model.image_indices
         true_centers = scene.camera_centers[images]

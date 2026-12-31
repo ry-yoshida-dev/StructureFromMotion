@@ -66,7 +66,7 @@ def test_scenario_accuracy(name: str) -> None:
     assert result.registration_ratio == 1.0
     assert len(result.models) == 1
     model = result.models[0]
-    accuracy = Accuracy.of(model, scene)
+    accuracy = Accuracy.from_model(model, scene)
     assert accuracy.max_rotation_error_degrees < scenario.max_rotation_error_degrees
     assert accuracy.max_center_error < scenario.max_center_error
     assert model.mean_reprojection_error < scenario.max_reprojection_error
@@ -92,7 +92,7 @@ def test_disconnected_components(components_scene: SyntheticScene) -> None:
         components = components_scene.image_components[model.image_indices]
         assert len(np.unique(components)) == 1
         assert np.all(np.equal(result.image_models[model.image_indices], index))
-        accuracy = Accuracy.of(model, components_scene)
+        accuracy = Accuracy.from_model(model, components_scene)
         assert accuracy.max_rotation_error_degrees < 0.1
         assert accuracy.max_center_error < 2e-3
 
@@ -171,7 +171,7 @@ def test_alternative_methods(
 ) -> None:
     result = _reconstruct(small_scene, parameters)
     assert result.registration_ratio == 1.0
-    accuracy = Accuracy.of(result.models[0], small_scene)
+    accuracy = Accuracy.from_model(result.models[0], small_scene)
     assert accuracy.max_rotation_error_degrees < 0.2
     assert accuracy.max_center_error < 5e-3
 
@@ -186,7 +186,7 @@ def test_focal_length_refinement(small_scene: SyntheticScene) -> None:
     model = result.models[0]
     assert result.registration_ratio == 1.0
     assert abs(float(model.intrinsics[0].camera_model.fx) - 700.0) < 1.0
-    assert Accuracy.of(model, small_scene).max_rotation_error_degrees < 0.1
+    assert Accuracy.from_model(model, small_scene).max_rotation_error_degrees < 0.1
 
 
 @pytest.mark.parametrize("focal_length", [770.0, 840.0, 630.0])
@@ -213,7 +213,7 @@ def test_initial_focal_length_off(
     assert result.registration_ratio == 1.0
     model = result.models[0]
     assert abs(float(model.intrinsics[0].camera_model.fx) - 700.0) < 1.0
-    assert Accuracy.of(model, scene).max_rotation_error_degrees < 0.1
+    assert Accuracy.from_model(model, scene).max_rotation_error_degrees < 0.1
 
 
 @pytest.mark.parametrize("neighbor_count", [1, 2])
@@ -249,7 +249,7 @@ def test_planar_strip_chain_is_reconstructed(seed: int) -> None:
     result = _reconstruct(scene)
     assert result.registration_ratio == 1.0
     assert len(result.models) == 1
-    assert Accuracy.of(result.models[0], scene).max_rotation_error_degrees < 0.5
+    assert Accuracy.from_model(result.models[0], scene).max_rotation_error_degrees < 0.5
 
 
 def test_planar_strip_chain_fails_closed_on_loops() -> None:
@@ -304,7 +304,7 @@ def test_hard_outliers(generator: SceneGenerator) -> None:
     result = _reconstruct(scene)
     assert result.registration_ratio == 1.0
     model = result.models[0]
-    accuracy = Accuracy.of(model, scene)
+    accuracy = Accuracy.from_model(model, scene)
     assert accuracy.max_rotation_error_degrees < 0.1
     assert accuracy.max_center_error < 2e-3
     assert model.mean_reprojection_error < 0.8
